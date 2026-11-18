@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "682216737563",
+    "project_id": "covercrete-538a5",
+    "storage_bucket": "covercrete-538a5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:682216737563:android:a8055203d5dc4ad210e1be",
+        "android_client_info": {
+          "package_name": "com.epoxicotiza.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDmavB1Ry6rah_cXh_BxovYXq2Xtqnw7zE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -22,9 +22,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
+
 import com.epoxicotiza.app.ui.theme.EpoxiCotizaTheme
 
-// PALETA DE COLORES EPOXICOTIZA
+// PALETA DE COLORES COVERCRETE
 
 private val Navy = Color(0xFF071321)
 private val CardDark = Color(0xFF172534)
@@ -33,12 +34,16 @@ private val White = Color(0xFFFFFFFF)
 private val Gray = Color(0xFFAAB5C0)
 private val Border = Color(0xFF344353)
 
+// PANTALLA DE INICIO DE SESIÓN
+
 @Composable
 fun LoginScreen(
     onLoginClick: (String, String) -> Unit = { _, _ -> },
     onGoogleClick: () -> Unit = {},
     onSignUpClick: () -> Unit = {},
-    onForgotPasswordClick: () -> Unit = {}
+    onForgotPasswordClick: () -> Unit = {},
+    isLoading: Boolean = false,
+    errorMessage: String? = null
 ) {
 
     var email by remember { mutableStateOf("") }
@@ -56,6 +61,7 @@ fun LoginScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 27.dp),
+
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
@@ -63,18 +69,9 @@ fun LoginScreen(
 
             // LOGOTIPO
 
-            EpoxiLogo()
+            CovercreteLogo()
 
             Spacer(Modifier.height(13.dp))
-
-            Text(
-                text = "EpoxiCotiza",
-                color = White,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(5.dp))
 
             Text(
                 text = "Cotizaciones de\nSuelos Epóxicos",
@@ -90,6 +87,7 @@ fun LoginScreen(
 
             Button(
                 onClick = onGoogleClick,
+                enabled = !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(42.dp),
@@ -150,7 +148,9 @@ fun LoginScreen(
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
+                enabled = !isLoading,
                 modifier = Modifier.fillMaxWidth(),
+
                 placeholder = {
                     Text(
                         "Email address",
@@ -158,13 +158,17 @@ fun LoginScreen(
                         fontSize = 13.sp
                     )
                 },
+
                 leadingIcon = {
                     Text("✉", color = Gray)
                 },
+
                 singleLine = true,
+
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email
                 ),
+
                 shape = RoundedCornerShape(10.dp),
                 colors = loginFieldColors()
             )
@@ -176,7 +180,9 @@ fun LoginScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
+                enabled = !isLoading,
                 modifier = Modifier.fillMaxWidth(),
+
                 placeholder = {
                     Text(
                         "Password",
@@ -184,30 +190,39 @@ fun LoginScreen(
                         fontSize = 13.sp
                     )
                 },
+
                 leadingIcon = {
                     Text("♙", color = Gray)
                 },
+
                 trailingIcon = {
+
                     TextButton(
                         onClick = {
                             showPassword = !showPassword
-                        }
+                        },
+                        enabled = !isLoading
                     ) {
+
                         Text(
                             if (showPassword) "◉" else "◌",
                             color = Gray
                         )
                     }
                 },
+
                 singleLine = true,
+
                 visualTransformation = if (showPassword) {
                     VisualTransformation.None
                 } else {
                     PasswordVisualTransformation()
                 },
+
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password
                 ),
+
                 shape = RoundedCornerShape(10.dp),
                 colors = loginFieldColors()
             )
@@ -216,8 +231,10 @@ fun LoginScreen(
 
             TextButton(
                 onClick = onForgotPasswordClick,
+                enabled = !isLoading,
                 modifier = Modifier.align(Alignment.End)
             ) {
+
                 Text(
                     "Forgot your password?",
                     color = Gray,
@@ -225,7 +242,22 @@ fun LoginScreen(
                 )
             }
 
-            Spacer(Modifier.height(5.dp))
+            // MENSAJES DE ERROR DE FIREBASE
+
+            if (errorMessage != null) {
+
+                Text(
+                    text = errorMessage,
+                    color = Color(0xFFFF8A80),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    textAlign = TextAlign.Start
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             // INICIAR SESIÓN
 
@@ -233,20 +265,37 @@ fun LoginScreen(
                 onClick = {
                     onLoginClick(email.trim(), password)
                 },
+
+                enabled = !isLoading,
+
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(45.dp),
+
                 shape = RoundedCornerShape(9.dp),
+
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Orange,
                     contentColor = White
                 )
             ) {
-                Text(
-                    "Sign In",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
+
+                if (isLoading) {
+
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = White,
+                        strokeWidth = 2.dp
+                    )
+
+                } else {
+
+                    Text(
+                        "Sign In",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -265,8 +314,10 @@ fun LoginScreen(
 
                 TextButton(
                     onClick = onSignUpClick,
+                    enabled = !isLoading,
                     contentPadding = PaddingValues(0.dp)
                 ) {
+
                     Text(
                         "Sign up",
                         color = Orange,
@@ -281,10 +332,10 @@ fun LoginScreen(
     }
 }
 
-// LOGOTIPO
+// LOGOTIPO COVERCRETE
 
 @Composable
-private fun EpoxiLogo() {
+private fun CovercreteLogo() {
 
     Canvas(
         modifier = Modifier.size(58.dp)
@@ -323,12 +374,16 @@ private fun EpoxiLogo() {
 @Composable
 private fun loginFieldColors() =
     OutlinedTextFieldDefaults.colors(
+
         focusedTextColor = White,
         unfocusedTextColor = White,
+
         focusedContainerColor = CardDark,
         unfocusedContainerColor = CardDark,
+
         focusedBorderColor = Orange,
         unfocusedBorderColor = Border,
+
         cursorColor = Orange
     )
 
@@ -337,10 +392,11 @@ private fun loginFieldColors() =
 @Preview(
     showBackground = true,
     showSystemUi = true,
-    name = "EpoxiCotiza - Login"
+    name = "COVERCRETE - Login"
 )
 @Composable
 private fun LoginScreenPreview() {
+
     EpoxiCotizaTheme {
         LoginScreen()
     }
