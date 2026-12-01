@@ -2,6 +2,7 @@
 package com.epoxicotiza.app.ui.screens.history
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +43,7 @@ import com.epoxicotiza.app.data.quotes.QuoteHistoryRepository
 
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -49,10 +56,23 @@ private val Gray = Color(0xFFAAB5C0)
 private val Green = Color(0xFF65D69B)
 private val Red = Color(0xFFFF7777)
 
+private val quoteStatuses = listOf(
+    "TODOS",
+    "DRAFT",
+    "SENT",
+    "ACCEPTED",
+    "REJECTED",
+    "CANCELLED"
+)
+
 @Composable
 fun QuoteHistoryScreen(
     onBackClick: () -> Unit
 ) {
+
+    // ======================================
+    // ESTADOS DEL HISTORIAL
+    // ======================================
 
     var quotes by remember {
         mutableStateOf<List<QuoteHistoryItem>>(emptyList())
@@ -70,7 +90,30 @@ fun QuoteHistoryScreen(
         mutableStateOf<String?>(null)
     }
 
-    // Cargar historial.
+    // ======================================
+    // ESTADOS DE BÚSQUEDA Y FILTROS
+    // ======================================
+
+    var searchText by remember {
+        mutableStateOf("")
+    }
+
+    var selectedStatus by remember {
+        mutableStateOf("TODOS")
+    }
+
+    var startDate by remember {
+        mutableStateOf("")
+    }
+
+    var endDate by remember {
+        mutableStateOf("")
+    }
+
+    // ======================================
+    // CONSULTAR FIREBASE
+    // ======================================
+
     fun loadQuotes() {
 
         isLoading = true
@@ -79,7 +122,9 @@ fun QuoteHistoryScreen(
         QuoteHistoryRepository.getQuotes(
 
             onSuccess = { result ->
-                quotes = result
+                quotes = result.sortedByDescending {
+                    it.createdAtMillis
+                }
                 isLoading = false
             },
 
@@ -95,11 +140,80 @@ fun QuoteHistoryScreen(
         loadQuotes()
     }
 
+    // ======================================
+    // VALIDAR FECHAS
+    // ======================================
+
+    val startMillis = parseIsoDate(startDate)
+    val endMillis = parseIsoDate(endDate)
+
+    val invalidStartDate =
+        startDate.isNotBlank() && startMillis == null
+
+    val invalidEndDate =
+        endDate.isNotBlank() && endMillis == null
+
+    val invalidDateRange =
+        startMillis != null &&
+                endMillis != null &&
+                startMillis > endMillis
+
+    val hasInvalidDates =
+        invalidStartDate ||
+                invalidEndDate ||
+                invalidDateRange
+
+    // La fecha final incluye todo ese día.
+    val endExclusive = endMillis?.let {
+        nextDayStart(it)
+    }
+
+    // ======================================
+    // APLICAR BÚSQUEDA Y FILTROS
+    // ======================================
+
+    val normalizedSearch = searchText.trim().lowercase()
+
+    val filteredQuotes = quotes.filter { quote ->
+
+        val matchesSearch =
+            normalizedSearch.isBlank() ||
+                    quote.quoteNumber.lowercase().contains(normalizedSearch) ||
+                    quote.customerName.lowercase().contains(normalizedSearch) ||
+                    quote.projectName.lowercase().contains(normalizedSearch) ||
+                    quote.phone.lowercase().contains(normalizedSearch)
+
+        val matchesStatus =
+            selectedStatus == "TODOS" ||
+                    quote.status.equals(
+                        selectedStatus,
+                        ignoreCase = true
+                    )
+
+        val matchesStartDate =
+            startMillis == null ||
+                    quote.createdAtMillis >= startMillis
+
+        val matchesEndDate =
+            endExclusive == null ||
+                    quote.createdAtMillis < endExclusive
+
+        matchesSearch &&
+                matchesStatus &&
+                matchesStartDate &&
+                matchesEndDate &&
+                !hasInvalidDates
+    }
+
+    // ======================================
+    // INTERFAZ
+    // ======================================
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Navy)
-            .padding(18.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
 
         // ENCABEZADO
@@ -109,43 +223,218 @@ fun QuoteHistoryScreen(
             Text(
                 text = "‹  Volver",
                 color = GoldLight,
-                fontSize = 16.sp
+                fontSize = 15.sp
             )
         }
 
         Text(
             text = "Historial de cotizaciones",
             color = White,
-            fontSize = 25.sp,
+            fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
 
         Text(
-            text = "Consulta tus presupuestos guardados.",
+            text = "Busca y consulta tus presupuestos guardados.",
             color = Gray,
-            fontSize = 14.sp
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // ==================================
+        // BUSCADOR
+        // ==================================
+
+        OutlinedTextField(
+            value = searchText,
+            onValueChange = {
+                searchText = it
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text("Buscar cotización")
+            },
+            placeholder = {
+                Text("Número, cliente, proyecto o teléfono")
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = historyFieldColors()
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // ACTUALIZAR HISTORIAL
-        TextButton(
-            onClick = {
-                loadQuotes()
-            },
-            enabled = !isLoading
+        // ==================================
+        // FILTRO POR ESTADO
+        // ==================================
+
+        Text(
+            text = "Estado",
+            color = GoldLight,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text(
-                text = "↻ Actualizar historial",
-                color = GoldLight
+
+            quoteStatuses.forEach { status ->
+
+                FilterChip(
+                    selected = selectedStatus == status,
+                    onClick = {
+                        selectedStatus = status
+                    },
+                    label = {
+                        Text(
+                            text = statusLabel(status),
+                            fontSize = 11.sp
+                        )
+                    },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Gold,
+                        selectedLabelColor = Navy,
+                        labelColor = White
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // ==================================
+        // FILTROS DE FECHA
+        // ==================================
+
+        Text(
+            text = "Periodo",
+            color = GoldLight,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+
+            OutlinedTextField(
+                value = startDate,
+                onValueChange = {
+                    startDate = it
+                },
+                modifier = Modifier.weight(1f),
+                label = {
+                    Text("Desde")
+                },
+                placeholder = {
+                    Text("AAAA-MM-DD")
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions.Default,
+                shape = RoundedCornerShape(10.dp),
+                colors = historyFieldColors()
+            )
+
+            OutlinedTextField(
+                value = endDate,
+                onValueChange = {
+                    endDate = it
+                },
+                modifier = Modifier.weight(1f),
+                label = {
+                    Text("Hasta")
+                },
+                placeholder = {
+                    Text("AAAA-MM-DD")
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions.Default,
+                shape = RoundedCornerShape(10.dp),
+                colors = historyFieldColors()
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (invalidStartDate) {
+            Text(
+                text = "La fecha inicial no es válida. Usa AAAA-MM-DD.",
+                color = Red,
+                fontSize = 11.sp
+            )
+        }
+
+        if (invalidEndDate) {
+            Text(
+                text = "La fecha final no es válida. Usa AAAA-MM-DD.",
+                color = Red,
+                fontSize = 11.sp
+            )
+        }
+
+        if (invalidDateRange) {
+            Text(
+                text = "La fecha inicial no puede ser posterior a la final.",
+                color = Red,
+                fontSize = 11.sp
+            )
+        }
+
+        // ==================================
+        // BOTONES DE FILTROS
+        // ==================================
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+
+            TextButton(
+                onClick = {
+                    searchText = ""
+                    selectedStatus = "TODOS"
+                    startDate = ""
+                    endDate = ""
+                    expandedQuoteId = null
+                }
+            ) {
+                Text(
+                    text = "Limpiar filtros",
+                    color = GoldLight,
+                    fontSize = 12.sp
+                )
+            }
+
+            TextButton(
+                onClick = {
+                    loadQuotes()
+                },
+                enabled = !isLoading
+            ) {
+                Text(
+                    text = "↻ Actualizar",
+                    color = GoldLight,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // ==================================
+        // LISTADO DE RESULTADOS
+        // ==================================
 
         when {
 
-            // CARGANDO
             isLoading -> {
 
                 Column(
@@ -168,7 +457,6 @@ fun QuoteHistoryScreen(
                 }
             }
 
-            // ERROR
             errorMessage != null -> {
 
                 Column(
@@ -200,7 +488,6 @@ fun QuoteHistoryScreen(
                 }
             }
 
-            // SIN COTIZACIONES
             quotes.isEmpty() -> {
 
                 Column(
@@ -222,29 +509,65 @@ fun QuoteHistoryScreen(
                     Text(
                         text = "Cuando guardes una cotización, aparecerá aquí.",
                         color = Gray,
-                        fontSize = 14.sp
+                        fontSize = 13.sp
                     )
                 }
             }
 
-            // LISTADO
-            else -> {
+            hasInvalidDates -> {
 
                 Text(
-                    text = "${quotes.size} cotización(es) encontradas",
-                    color = GoldLight,
+                    text = "Corrige las fechas para consultar los resultados.",
+                    color = Red,
                     fontSize = 13.sp
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            filteredQuotes.isEmpty() -> {
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+
+                    Text(
+                        text = "No encontramos cotizaciones.",
+                        color = White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(7.dp))
+
+                    Text(
+                        text = "Prueba con otro nombre, número, estado o periodo.",
+                        color = Gray,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            else -> {
+
+                Text(
+                    text = "${filteredQuotes.size} de ${quotes.size} cotización(es)",
+                    color = GoldLight,
+                    fontSize = 12.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
 
                     items(
-                        items = quotes,
+                        items = filteredQuotes,
                         key = { it.id }
                     ) { quote ->
 
@@ -252,6 +575,7 @@ fun QuoteHistoryScreen(
                             quote = quote,
                             expanded = expandedQuoteId == quote.id,
                             onToggle = {
+
                                 expandedQuoteId =
                                     if (expandedQuoteId == quote.id) {
                                         null
@@ -266,6 +590,10 @@ fun QuoteHistoryScreen(
         }
     }
 }
+
+// ==========================================
+// TARJETA DE COTIZACIÓN
+// ==========================================
 
 @Composable
 private fun QuoteHistoryCard(
@@ -283,10 +611,9 @@ private fun QuoteHistoryCard(
     ) {
 
         Column(
-            modifier = Modifier.padding(15.dp)
+            modifier = Modifier.padding(14.dp)
         ) {
 
-            // NÚMERO Y ESTADO
             Text(
                 text = quote.quoteNumber,
                 color = GoldLight,
@@ -323,9 +650,8 @@ private fun QuoteHistoryCard(
                 fontSize = 12.sp
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
-            // ESTADO
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -345,15 +671,13 @@ private fun QuoteHistoryCard(
                     ),
                     color = White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontSize = 15.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            TextButton(
-                onClick = onToggle
-            ) {
+            TextButton(onClick = onToggle) {
 
                 Text(
                     text = if (expanded) {
@@ -365,10 +689,9 @@ private fun QuoteHistoryCard(
                 )
             }
 
-            // DETALLE DE MATERIALES
             if (expanded) {
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(5.dp))
 
                 Text(
                     text = "Materiales de esta cotización",
@@ -418,10 +741,7 @@ private fun QuoteHistoryCard(
 
                             Text(
                                 text = "Precio unitario: ${
-                                    moneyText(
-                                        item.unitTotal,
-                                        quote.currency
-                                    )
+                                    moneyText(item.unitTotal, quote.currency)
                                 }",
                                 color = GoldLight,
                                 fontSize = 12.sp
@@ -429,10 +749,7 @@ private fun QuoteHistoryCard(
 
                             Text(
                                 text = "Importe: ${
-                                    moneyText(
-                                        item.lineTotal,
-                                        quote.currency
-                                    )
+                                    moneyText(item.lineTotal, quote.currency)
                                 }",
                                 color = White,
                                 fontSize = 12.sp,
@@ -444,6 +761,67 @@ private fun QuoteHistoryCard(
             }
         }
     }
+}
+
+// ==========================================
+// COLORES DE CAMPOS
+// ==========================================
+
+@Composable
+private fun historyFieldColors() =
+    OutlinedTextFieldDefaults.colors(
+        focusedTextColor = White,
+        unfocusedTextColor = White,
+        focusedLabelColor = GoldLight,
+        unfocusedLabelColor = Gray,
+        cursorColor = Gold,
+        focusedBorderColor = Gold,
+        unfocusedBorderColor = Color(0xFF435365),
+        focusedContainerColor = CardColor,
+        unfocusedContainerColor = CardColor
+    )
+
+// ==========================================
+// CONVERTIR FECHA AAAA-MM-DD A TIMESTAMP
+// ==========================================
+
+private fun parseIsoDate(value: String): Long? {
+
+    if (value.isBlank()) return null
+
+    return try {
+
+        val formatter = SimpleDateFormat(
+            "yyyy-MM-dd",
+            Locale.US
+        ).apply {
+            isLenient = false
+        }
+
+        val parsed = formatter.parse(value) ?: return null
+
+        // Comprobar que la fecha sea exactamente válida.
+        if (formatter.format(parsed) != value) {
+            return null
+        }
+
+        parsed.time
+
+    } catch (_: Exception) {
+        null
+    }
+}
+
+// ==========================================
+// INICIO DEL DÍA SIGUIENTE
+// ==========================================
+
+private fun nextDayStart(timestamp: Long): Long {
+
+    return Calendar.getInstance().apply {
+        timeInMillis = timestamp
+        add(Calendar.DAY_OF_MONTH, 1)
+    }.timeInMillis
 }
 
 // ==========================================
@@ -465,7 +843,7 @@ private fun formatDate(timestamp: Long): String {
 }
 
 // ==========================================
-// FORMATO DE DINERO
+// FORMATO MONETARIO
 // ==========================================
 
 private fun moneyText(
@@ -490,11 +868,12 @@ private fun moneyText(
 private fun statusLabel(status: String): String {
 
     return when (status.uppercase()) {
-        "DRAFT" -> "BORRADOR"
-        "SENT" -> "ENVIADA"
-        "ACCEPTED" -> "ACEPTADA"
-        "REJECTED" -> "RECHAZADA"
-        "CANCELLED" -> "CANCELADA"
+        "TODOS" -> "Todos"
+        "DRAFT" -> "Borrador"
+        "SENT" -> "Enviada"
+        "ACCEPTED" -> "Aceptada"
+        "REJECTED" -> "Rechazada"
+        "CANCELLED" -> "Cancelada"
         else -> status.uppercase()
     }
 }
