@@ -17,6 +17,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,9 +32,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
 import com.epoxicotiza.app.data.catalog.CatalogPrice
 import com.epoxicotiza.app.data.catalog.PriceRepository
+import com.epoxicotiza.app.data.quotes.QuoteRepository
+import com.epoxicotiza.app.data.quotes.QuoteSaveRequest
+import com.epoxicotiza.app.data.quotes.QuoteLineSnapshot
+
 import com.epoxicotiza.app.ui.screens.materials.SelectedMaterial
+
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -45,6 +53,7 @@ private val GoldLight = Color(0xFFF3C65B)
 private val White = Color.White
 private val Gray = Color(0xFFAAB5C0)
 private val Red = Color(0xFFFF7777)
+private val Green = Color(0xFF65D69B)
 
 @Composable
 fun QuoteReviewScreen(
@@ -54,13 +63,10 @@ fun QuoteReviewScreen(
     onEditMaterialsClick: () -> Unit
 ) {
 
-    // Identificadores de los productos seleccionados.
-    val productIds = selectedMaterials
-        .map { it.product.id }
-        .distinct()
-        .sorted()
+    // ======================================
+    // ESTADOS DE PRECIOS
+    // ======================================
 
-    // Precios obtenidos de Firebase.
     var pricesByProduct by remember {
         mutableStateOf<Map<String, CatalogPrice>>(emptyMap())
     }
@@ -73,7 +79,31 @@ fun QuoteReviewScreen(
         mutableStateOf<String?>(null)
     }
 
-    // Consultar Firebase cuando cambie la selección.
+    // ======================================
+    // ESTADOS DE GUARDADO
+    // ======================================
+
+    var isSavingQuote by remember {
+        mutableStateOf(false)
+    }
+
+    var savedQuoteNumber by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var saveError by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    // ======================================
+    // CONSULTAR PRECIOS EN FIREBASE
+    // ======================================
+
+    val productIds = selectedMaterials
+        .map { it.product.id }
+        .distinct()
+        .sorted()
+
     LaunchedEffect(productIds) {
 
         if (productIds.isEmpty()) {
@@ -98,7 +128,7 @@ fun QuoteReviewScreen(
 
                 onError = { exception ->
                     priceError = exception.localizedMessage
-                        ?: "No fue posible consultar los precios."
+                        ?: "No se pudieron consultar los precios."
 
                     isLoadingPrices = false
                 }
@@ -106,15 +136,9 @@ fun QuoteReviewScreen(
         }
     }
 
-    val totalUnits = selectedMaterials.sumOf {
-        it.quantity
-    }
-
-    val quoteTypeText = when (draft.quoteType) {
-        QuoteType.MATERIALS_ONLY -> "Solo materiales"
-        QuoteType.MATERIALS_AND_INSTALLATION ->
-            "Materiales + instalación"
-    }
+    // ======================================
+    // IDENTIFICAR PRECIOS
+    // ======================================
 
     val pricedMaterials = selectedMaterials.mapNotNull { item ->
 
@@ -130,36 +154,165 @@ fun QuoteReviewScreen(
     val missingPrices =
         selectedMaterials.size - pricedMaterials.size
 
-    // Cálculos monetarios con dos decimales.
-    val subtotal = pricedMaterials.fold(BigDecimal.ZERO) { sum, pair ->
+    val priceList = pricedMaterials.firstOrNull()?.second
+
+    val hasOnePriceList =
+        pricedMaterials.map { it.second.priceListId }
+            .distinct()
+            .size <= 1
+
+    val hasOneCurrency =
+        pricedMaterials.map { it.second.currency }
+            .distinct()
+            .size <= 1
+
+    val currency = priceList?.currency ?: "MXN"
+
+    // ======================================
+    // CALCULAR IMPORTES
+    // ======================================
+
+    val subtotal = pricedMaterials.fold(BigDecimal.ZERO) {
+            sum, pair ->
+
         sum.add(
             multiplyMoney(
                 pair.second.listPrice,
                 pair.first.quantity
             )
         )
-    }
+    }.setScale(2, RoundingMode.HALF_UP)
 
-    val totalIva = pricedMaterials.fold(BigDecimal.ZERO) { sum, pair ->
+    val totalIva = pricedMaterials.fold(BigDecimal.ZERO) {
+            sum, pair ->
+
         sum.add(
             multiplyMoney(
                 pair.second.iva,
                 pair.first.quantity
             )
         )
-    }
+    }.setScale(2, RoundingMode.HALF_UP)
 
-    val total = pricedMaterials.fold(BigDecimal.ZERO) { sum, pair ->
+    val total = pricedMaterials.fold(BigDecimal.ZERO) {
+            sum, pair ->
+
         sum.add(
             multiplyMoney(
                 pair.second.total,
                 pair.first.quantity
             )
         )
+    }.setScale(2, RoundingMode.HALF_UP)
+
+    val totalUnits = selectedMaterials.sumOf {
+        it.quantity
     }
 
-    val currency = pricedMaterials.firstOrNull()
-        ?.second?.currency ?: "MXN"
+    // ======================================
+    // VALIDACIONES
+    // ======================================
+
+    val canSaveQuote =
+        selectedMaterials.isNotEmpty() &&
+                !isLoadingPrices &&
+                priceError == null &&
+                missingPrices == 0 &&
+                priceList != null &&
+                hasOnePriceList &&
+                hasOneCurrency &&
+                !isSavingQuote &&
+                savedQuoteNumber == null
+
+    val quoteTypeText = when (draft.quoteType) {
+
+        QuoteType.MATERIALS_ONLY ->
+            "Solo materiales"
+
+        QuoteType.MATERIALS_AND_INSTALLATION ->
+            "Materiales + instalación"
+    }
+
+    // ======================================
+    // GUARDAR COTIZACIÓN
+    // ======================================
+
+    fun saveCurrentQuote() {
+
+        val currentPriceList = priceList ?: return
+
+        if (!canSaveQuote) return
+
+        val quoteLines = selectedMaterials.map { item ->
+
+            val price = pricesByProduct[item.product.id]
+                ?: return
+
+            QuoteLineSnapshot(
+                productId = item.product.id,
+                kitId = item.product.kitId,
+                code = item.product.code,
+                articleName = item.product.articleName,
+                description = item.product.description,
+                quantity = item.quantity,
+                unitListPrice = price.listPrice,
+                unitIva = price.iva,
+                unitTotal = price.total
+            )
+        }
+
+        val request = QuoteSaveRequest(
+
+            customerName = draft.customerName,
+            phone = draft.phone,
+            address = draft.address,
+
+            projectName = draft.projectName,
+
+            areaSquareMeters =
+                draft.areaSquareMeters.toDoubleOrNull() ?: 0.0,
+
+            quoteType = draft.quoteType.name,
+
+            priceListId = currentPriceList.priceListId,
+            priceListName = currentPriceList.priceListName,
+            priceListValidFrom = currentPriceList.validFrom,
+
+            currency = currentPriceList.currency,
+
+            installationIncluded =
+                draft.quoteType ==
+                        QuoteType.MATERIALS_AND_INSTALLATION,
+
+            items = quoteLines
+        )
+
+        isSavingQuote = true
+        saveError = null
+
+        QuoteRepository.saveQuote(
+            request = request,
+
+            onSuccess = { result ->
+
+                isSavingQuote = false
+                savedQuoteNumber = result.quoteNumber
+                saveError = null
+            },
+
+            onError = { exception ->
+
+                isSavingQuote = false
+
+                saveError = exception.localizedMessage
+                    ?: "No se pudo guardar la cotización."
+            }
+        )
+    }
+
+    // ======================================
+    // INTERFAZ
+    // ======================================
 
     Column(
         modifier = Modifier
@@ -184,7 +337,7 @@ fun QuoteReviewScreen(
         )
 
         Text(
-            text = "Verifica la información antes de continuar.",
+            text = "Verifica la información antes de guardar.",
             color = Gray,
             fontSize = 14.sp
         )
@@ -198,6 +351,7 @@ fun QuoteReviewScreen(
 
             // DATOS DEL CLIENTE
             item {
+
                 ReviewSection(title = "Datos del cliente") {
 
                     ReviewField("Cliente", draft.customerName)
@@ -213,8 +367,9 @@ fun QuoteReviewScreen(
                 }
             }
 
-            // DATOS DEL PROYECTO
+            // INFORMACIÓN DEL PROYECTO
             item {
+
                 ReviewSection(title = "Información del proyecto") {
 
                     ReviewField("Proyecto", draft.projectName)
@@ -233,6 +388,7 @@ fun QuoteReviewScreen(
 
             // ENCABEZADO DE MATERIALES
             item {
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -246,6 +402,7 @@ fun QuoteReviewScreen(
                     )
 
                     TextButton(onClick = onEditMaterialsClick) {
+
                         Text(
                             text = "Editar",
                             color = GoldLight
@@ -257,6 +414,7 @@ fun QuoteReviewScreen(
             if (selectedMaterials.isEmpty()) {
 
                 item {
+
                     Text(
                         text = "No hay materiales seleccionados.",
                         color = Gray
@@ -265,6 +423,7 @@ fun QuoteReviewScreen(
 
             } else {
 
+                // PRODUCTOS
                 items(
                     items = selectedMaterials,
                     key = { it.product.id }
@@ -299,99 +458,99 @@ fun QuoteReviewScreen(
                                 fontSize = 13.sp
                             )
 
+                            if (item.product.description.isNotBlank()) {
+
+                                Text(
+                                    text = item.product.description,
+                                    color = Gray,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text(
                                 text = "Cantidad: ${item.quantity}",
                                 color = GoldLight,
                                 fontWeight = FontWeight.Bold
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            if (isLoadingPrices) {
+                            when {
 
-                                Text(
-                                    text = "Consultando precio...",
-                                    color = Gray,
-                                    fontSize = 13.sp
-                                )
+                                isLoadingPrices -> {
 
-                            } else if (price != null) {
-
-                                ReviewField(
-                                    "Precio unitario sin IVA",
-                                    moneyText(
-                                        BigDecimal.valueOf(price.listPrice),
-                                        price.currency
+                                    Text(
+                                        text = "Consultando precio...",
+                                        color = Gray
                                     )
-                                )
+                                }
 
-                                ReviewField(
-                                    "IVA unitario",
-                                    moneyText(
-                                        BigDecimal.valueOf(price.iva),
-                                        price.currency
+                                price != null -> {
+
+                                    ReviewField(
+                                        "Precio unitario sin IVA",
+                                        moneyText(
+                                            BigDecimal.valueOf(
+                                                price.listPrice
+                                            ),
+                                            price.currency
+                                        )
                                     )
-                                )
 
-                                ReviewField(
-                                    "Precio unitario con IVA",
-                                    moneyText(
-                                        BigDecimal.valueOf(price.total),
-                                        price.currency
+                                    ReviewField(
+                                        "IVA unitario",
+                                        moneyText(
+                                            BigDecimal.valueOf(
+                                                price.iva
+                                            ),
+                                            price.currency
+                                        )
                                     )
-                                )
 
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                ReviewField(
-                                    "Importe sin IVA",
-                                    moneyText(
-                                        multiplyMoney(
-                                            price.listPrice,
-                                            item.quantity
-                                        ),
-                                        price.currency
+                                    ReviewField(
+                                        "Total unitario",
+                                        moneyText(
+                                            BigDecimal.valueOf(
+                                                price.total
+                                            ),
+                                            price.currency
+                                        )
                                     )
-                                )
 
-                                ReviewField(
-                                    "IVA",
-                                    moneyText(
-                                        multiplyMoney(
-                                            price.iva,
-                                            item.quantity
-                                        ),
-                                        price.currency
+                                    ReviewField(
+                                        "Importe de la línea",
+                                        moneyText(
+                                            multiplyMoney(
+                                                price.total,
+                                                item.quantity
+                                            ),
+                                            price.currency
+                                        )
                                     )
-                                )
+                                }
 
-                                ReviewField(
-                                    "Total con IVA",
-                                    moneyText(
-                                        multiplyMoney(
-                                            price.total,
-                                            item.quantity
-                                        ),
-                                        price.currency
+                                else -> {
+
+                                    Text(
+                                        text = "Sin precio registrado. No se podrá guardar la cotización hasta asignarle un precio.",
+                                        color = Red,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                )
-
-                            } else {
-
-                                Text(
-                                    text = "Sin precio registrado. Este producto no se incluirá en el total.",
-                                    color = Red,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                }
                             }
                         }
                     }
                 }
 
-                // RESUMEN DE CANTIDADES
+                // CANTIDADES
                 item {
-                    ReviewSection(title = "Resumen de cantidades") {
+
+                    ReviewSection(
+                        title = "Resumen de cantidades"
+                    ) {
 
                         ReviewField(
                             "Productos diferentes",
@@ -406,60 +565,54 @@ fun QuoteReviewScreen(
                 }
             }
 
-            // ESTADO DE CARGA O ERROR
-            if (isLoadingPrices) {
+            // ESTADO DE PRECIOS
+            if (priceError != null) {
 
                 item {
-                    ReviewSection(title = "Lista de precios") {
-                        Text(
-                            text = "Consultando los precios de Firebase...",
-                            color = Gray,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
 
-            } else if (priceError != null) {
+                    ReviewSection(
+                        title = "Error de consulta"
+                    ) {
 
-                item {
-                    ReviewSection(title = "Error al consultar precios") {
                         Text(
                             text = priceError ?: "",
                             color = Red,
-                            fontSize = 14.sp
+                            fontSize = 13.sp
                         )
                     }
                 }
+            }
 
-            } else if (selectedMaterials.isNotEmpty()) {
+            // RESUMEN ECONÓMICO
+            if (
+                !isLoadingPrices &&
+                priceError == null &&
+                selectedMaterials.isNotEmpty()
+            ) {
 
-                // RESUMEN ECONÓMICO
                 item {
 
-                    ReviewSection(title = "Resumen de importes") {
+                    ReviewSection(
+                        title = "Resumen de importes"
+                    ) {
 
-                        val listPrice = pricedMaterials
-                            .firstOrNull()?.second
+                        if (priceList != null) {
 
-                        if (listPrice != null) {
                             ReviewField(
-                                "Lista aplicada",
-                                listPrice.priceListName
+                                "Lista de precios",
+                                priceList.priceListName
                             )
 
                             ReviewField(
                                 "Vigencia",
-                                listPrice.validFrom
+                                priceList.validFrom
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
                         ReviewField(
-                            if (missingPrices > 0)
-                                "Subtotal parcial"
-                            else
-                                "Subtotal",
+                            "Subtotal de materiales",
                             moneyText(subtotal, currency)
                         )
 
@@ -468,25 +621,38 @@ fun QuoteReviewScreen(
                             moneyText(totalIva, currency)
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
                         ReviewField(
-                            if (missingPrices > 0)
-                                "Total parcial"
-                            else
-                                "TOTAL",
+                            if (
+                                draft.quoteType ==
+                                QuoteType.MATERIALS_AND_INSTALLATION
+                            ) {
+                                "Total de materiales"
+                            } else {
+                                "TOTAL"
+                            },
                             moneyText(total, currency)
                         )
 
                         if (missingPrices > 0) {
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
-                                text = "$missingPrices producto(s) no tienen precio. El importe mostrado es parcial y no representa el total definitivo.",
+                                text = "$missingPrices producto(s) sin precio. El importe mostrado es parcial.",
                                 color = Red,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (!hasOnePriceList || !hasOneCurrency) {
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = "Los materiales tienen listas o monedas diferentes. No se permite guardar una cotización con importes mezclados.",
+                                color = Red,
+                                fontSize = 13.sp
                             )
                         }
                     }
@@ -498,39 +664,143 @@ fun QuoteReviewScreen(
                 draft.quoteType ==
                 QuoteType.MATERIALS_AND_INSTALLATION
             ) {
+
                 item {
-                    ReviewSection(title = "Servicio de instalación") {
+
+                    ReviewSection(
+                        title = "Servicio de instalación"
+                    ) {
+
                         Text(
-                            text = "El costo de instalación todavía no está configurado. No está incluido en los importes mostrados.",
-                            color = Gray,
+                            text = "El costo de instalación todavía no está configurado. La cotización se guardará como borrador y el total registrado corresponderá únicamente a los materiales.",
+                            color = GoldLight,
                             fontSize = 13.sp
                         )
                     }
+                }
+            }
+
+            // ERROR DE GUARDADO
+            if (saveError != null) {
+
+                item {
+
+                    Text(
+                        text = saveError ?: "",
+                        color = Red,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Button(
+        // CONFIRMACIÓN DE GUARDADO
+        if (savedQuoteNumber != null) {
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = CardColor
+                )
+            ) {
+
+                Column(
+                    modifier = Modifier.padding(14.dp)
+                ) {
+
+                    Text(
+                        text = "¡Cotización guardada!",
+                        color = Green,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = savedQuoteNumber ?: "",
+                        color = White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        text = "La copia de los precios quedó almacenada en Firebase.",
+                        color = Gray,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+        } else {
+
+            // BOTÓN GUARDAR
+            Button(
+                onClick = {
+                    saveCurrentQuote()
+                },
+                enabled = canSaveQuote,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Gold,
+                    contentColor = Navy,
+                    disabledContainerColor = Color(0xFF435365),
+                    disabledContentColor = Gray
+                )
+            ) {
+
+                if (isSavingQuote) {
+
+                    CircularProgressIndicator(
+                        color = Navy,
+                        modifier = Modifier.height(22.dp),
+                        strokeWidth = 2.dp
+                    )
+
+                    Spacer(modifier = Modifier.padding(4.dp))
+
+                    Text("Guardando cotización...")
+
+                } else {
+
+                    Text(
+                        text = "Guardar cotización",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // EDITAR MATERIALES
+        OutlinedButton(
             onClick = onEditMaterialsClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Gold,
-                contentColor = Navy
-            )
+                .height(50.dp),
+            shape = RoundedCornerShape(14.dp)
         ) {
+
             Text(
                 text = "Modificar materiales",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                color = GoldLight,
+                fontWeight = FontWeight.Bold
             )
         }
     }
 }
+
+// ==========================================
+// OPERACIONES MONETARIAS
+// ==========================================
 
 private fun multiplyMoney(
     unitPrice: Double,
@@ -538,7 +808,9 @@ private fun multiplyMoney(
 ): BigDecimal {
 
     return BigDecimal.valueOf(unitPrice)
-        .multiply(BigDecimal.valueOf(quantity.toLong()))
+        .multiply(
+            BigDecimal.valueOf(quantity.toLong())
+        )
         .setScale(2, RoundingMode.HALF_UP)
 }
 
@@ -548,14 +820,18 @@ private fun moneyText(
 ): String {
 
     val formatter = NumberFormat.getNumberInstance(
-        Locale("es", "MX")
+        Locale.forLanguageTag("es-MX")
     ).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
     }
 
-    return "$currency ${formatter.format(amount.toDouble())}"
+    return "$currency ${formatter.format(amount)}"
 }
+
+// ==========================================
+// COMPONENTES VISUALES
+// ==========================================
 
 @Composable
 private fun ReviewSection(
