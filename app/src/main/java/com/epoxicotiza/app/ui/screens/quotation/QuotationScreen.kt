@@ -38,8 +38,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epoxicotiza.app.ui.components.CovercreteLogo
-import com.epoxicotiza.app.ui.screens.materials.SelectedMaterial
-
 
 private val Navy = Color(0xFF071321)
 private val CardColor = Color(0xFF172534)
@@ -58,6 +56,7 @@ data class QuoteDraft(
     val customerName: String,
     val phone: String,
     val address: String,
+    val attendedBy: String = "",
     val projectName: String,
     val areaSquareMeters: String,
     val quoteType: QuoteType
@@ -66,12 +65,12 @@ data class QuoteDraft(
 @Composable
 fun QuotationScreen(
     onBackClick: () -> Unit = {},
-    onContinueClick: (QuoteDraft) -> Unit = {},
-    selectedMaterials: List<SelectedMaterial> = emptyList()
-)  {
+    onContinueClick: (QuoteDraft) -> Unit = {}
+) {
     var customerName by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
+    var attendedBy by rememberSaveable { mutableStateOf("") }
     var projectName by rememberSaveable { mutableStateOf("") }
     var area by rememberSaveable { mutableStateOf("") }
 
@@ -153,6 +152,14 @@ fun QuotationScreen(
             singleLine = false
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+
+        QuoteInput(
+            value = attendedBy,
+            onValueChange = { attendedBy = it },
+            label = "Atención (AT'N)"
+        )
+
         Spacer(modifier = Modifier.height(24.dp))
 
         SectionTitle("2. Información del proyecto")
@@ -205,77 +212,6 @@ fun QuotationScreen(
         )
 
         Spacer(modifier = Modifier.height(28.dp))
-        Spacer(modifier = Modifier.height(24.dp))
-
-        SectionTitle("4. Materiales seleccionados")
-
-        if (selectedMaterials.isEmpty()) {
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = CardColor
-                ),
-                border = BorderStroke(1.dp, BorderGray)
-            ) {
-                Text(
-                    text = "Todavía no has seleccionado materiales. Continúa para elegir los productos que necesitas.",
-                    color = Gray,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-
-        } else {
-
-            selectedMaterials.forEach { item ->
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = CardColor
-                    ),
-                    border = BorderStroke(1.dp, Gold)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp)
-                    ) {
-                        Text(
-                            text = item.product.articleName,
-                            color = White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = "Código: ${item.product.code}",
-                            color = Gray,
-                            fontSize = 13.sp
-                        )
-
-                        Text(
-                            text = "Cantidad: ${item.quantity}",
-                            color = GoldLight,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = "Total de unidades: ${selectedMaterials.sumOf { it.quantity }}",
-                color = GoldLight,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
 
         Button(
             onClick = {
@@ -284,6 +220,7 @@ fun QuotationScreen(
                         customerName = customerName.trim(),
                         phone = phone.trim(),
                         address = address.trim(),
+                        attendedBy = attendedBy.trim(),
                         projectName = projectName.trim(),
                         areaSquareMeters = area.trim(),
                         quoteType = quoteType
@@ -303,11 +240,7 @@ fun QuotationScreen(
             )
         ) {
             Text(
-                text = if (selectedMaterials.isEmpty()) {
-                    "Seleccionar materiales"
-                } else {
-                    "Actualizar materiales"
-                },
+                text = "Continuar",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -425,3 +358,4 @@ private fun QuoteTypeCard(
         }
     }
 }
+

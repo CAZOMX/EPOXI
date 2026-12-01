@@ -1,4 +1,3 @@
-
 package com.epoxicotiza.app.ui.screens.history
 
 import androidx.compose.foundation.background
@@ -37,6 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.epoxicotiza.app.data.quotes.QuotePdfGenerator
 
 import com.epoxicotiza.app.data.quotes.QuoteHistoryItem
 import com.epoxicotiza.app.data.quotes.QuoteHistoryRepository
@@ -69,6 +71,8 @@ private val quoteStatuses = listOf(
 fun QuoteHistoryScreen(
     onBackClick: () -> Unit
 ) {
+
+    val context = LocalContext.current
 
     // ======================================
     // ESTADOS DEL HISTORIAL
@@ -575,13 +579,19 @@ fun QuoteHistoryScreen(
                             quote = quote,
                             expanded = expandedQuoteId == quote.id,
                             onToggle = {
-
                                 expandedQuoteId =
-                                    if (expandedQuoteId == quote.id) {
-                                        null
-                                    } else {
-                                        quote.id
-                                    }
+                                    if (expandedQuoteId == quote.id) null else quote.id
+                            },
+                            onSharePdf = {
+                                try {
+                                    QuotePdfGenerator.shareQuote(context, quote)
+                                } catch (exception: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        "No se pudo generar el PDF: ${exception.localizedMessage ?: "Error desconocido"}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         )
                     }
@@ -599,7 +609,8 @@ fun QuoteHistoryScreen(
 private fun QuoteHistoryCard(
     quote: QuoteHistoryItem,
     expanded: Boolean,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    onSharePdf: () -> Unit
 ) {
 
     Card(
@@ -687,6 +698,17 @@ private fun QuoteHistoryCard(
                     },
                     color = GoldLight
                 )
+            }
+
+            Button(
+                onClick = onSharePdf,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Gold,
+                    contentColor = Navy
+                )
+            ) {
+                Text("Compartir PDF", fontWeight = FontWeight.Bold)
             }
 
             if (expanded) {

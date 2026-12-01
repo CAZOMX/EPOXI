@@ -47,7 +47,8 @@ data class QuoteSaveRequest(
 
     val installationIncluded: Boolean,
 
-    val items: List<QuoteLineSnapshot>
+    val items: List<QuoteLineSnapshot>,
+    val attendedBy: String = ""
 )
 
 // ==========================================
@@ -226,14 +227,11 @@ object QuoteRepository {
             )
         }.setScale(2, RoundingMode.HALF_UP)
 
-        val total = request.items.fold(BigDecimal.ZERO) { sum, item ->
-            sum.add(
-                calculateLineAmount(
-                    item.unitTotal,
-                    item.quantity
-                )
-            )
-        }.setScale(2, RoundingMode.HALF_UP)
+        // El total siempre debe ser exactamente subtotal + IVA.
+        // No usamos el campo total del catálogo porque puede tener
+        // diferencias de redondeo de un centavo.
+        val total = subtotal.add(ivaTotal)
+            .setScale(2, RoundingMode.HALF_UP)
 
         val totalUnits = request.items.sumOf {
             it.quantity
@@ -270,10 +268,12 @@ object QuoteRepository {
                 item.quantity
             )
 
-            val lineTotal = calculateLineAmount(
-                item.unitTotal,
-                item.quantity
-            )
+            val lineTotal = lineSubtotal.add(lineIva)
+                .setScale(2, RoundingMode.HALF_UP)
+
+            val consistentUnitTotal = BigDecimal.valueOf(item.unitListPrice)
+                .add(BigDecimal.valueOf(item.unitIva))
+                .setScale(2, RoundingMode.HALF_UP)
 
             hashMapOf<String, Any>(
                 "productId" to item.productId,
@@ -287,7 +287,7 @@ object QuoteRepository {
                 // PRECIOS UNITARIOS CONGELADOS
                 "unitListPrice" to item.unitListPrice,
                 "unitIva" to item.unitIva,
-                "unitTotal" to item.unitTotal,
+                "unitTotal" to consistentUnitTotal.toDouble(),
 
                 // IMPORTES POR CANTIDAD
                 "lineSubtotal" to lineSubtotal.toDouble(),
@@ -321,6 +321,7 @@ object QuoteRepository {
             "customerName" to request.customerName.trim(),
             "phone" to request.phone.trim(),
             "address" to request.address.trim(),
+            "attendedBy" to request.attendedBy.trim(),
 
             // PROYECTO
             "projectName" to request.projectName.trim(),
@@ -366,3 +367,4 @@ object QuoteRepository {
             }
     }
 }
+

@@ -266,6 +266,7 @@ fun QuoteReviewScreen(
             customerName = draft.customerName,
             phone = draft.phone,
             address = draft.address,
+            attendedBy = draft.attendedBy,
 
             projectName = draft.projectName,
 
@@ -361,6 +362,13 @@ fun QuoteReviewScreen(
                     ReviewField(
                         "Dirección",
                         draft.address.ifBlank {
+                            "No especificada"
+                        }
+                    )
+
+                    ReviewField(
+                        "Atención (AT'N)",
+                        draft.attendedBy.ifBlank {
                             "No especificada"
                         }
                     )
@@ -891,3 +899,4 @@ private fun ReviewField(
         )
     }
 }
+

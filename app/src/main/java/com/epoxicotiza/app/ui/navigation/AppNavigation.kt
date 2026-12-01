@@ -323,13 +323,9 @@ fun AppNavigation() {
         composable("quotation") {
 
             QuotationScreen(
-
                 onBackClick = {
-
                     navController.popBackStack()
                 },
-
-                selectedMaterials = selectedMaterials.value,
 
                 onContinueClick = { draft ->
 
@@ -339,7 +335,6 @@ fun AppNavigation() {
                 }
             )
         }
-
         // ==================================
         // SELECCIÓN DE MATERIALES
         // ==================================
