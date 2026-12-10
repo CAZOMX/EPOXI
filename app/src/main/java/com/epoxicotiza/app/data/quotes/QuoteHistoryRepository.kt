@@ -1,15 +1,15 @@
+
 package com.epoxicotiza.app.data.quotes
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 
 /**
  * Renglón de una cotización histórica.
- * Los precios se leen de la copia guardada dentro del documento de la cotización,
- * no del catálogo actual.
  */
 data class QuoteHistoryLine(
     val productId: String = "",
@@ -26,7 +26,9 @@ data class QuoteHistoryLine(
     val lineTotal: Double = 0.0
 )
 
-/** Datos que necesita el historial y el generador de PDF. */
+/**
+ * Datos de una cotización histórica.
+ */
 data class QuoteHistoryItem(
     val id: String = "",
     val quoteNumber: String = "",
@@ -57,6 +59,10 @@ object QuoteHistoryRepository {
     private val db: FirebaseFirestore
         get() = FirebaseFirestore.getInstance("default")
 
+    // ==========================================
+    // CONSULTAR COTIZACIONES
+    // ==========================================
+
     fun getQuotes(
         onSuccess: (List<QuoteHistoryItem>) -> Unit,
         onError: (Exception) -> Unit
@@ -68,24 +74,30 @@ object QuoteHistoryRepository {
             return
         }
 
-        // Consultamos el perfil para distinguir administradores de usuarios normales.
         db.collection("users")
             .document(uid)
             .get()
             .addOnSuccessListener { profile ->
+
                 val isAdmin = profile.getString("role") == "admin"
 
                 val query = if (isAdmin) {
                     db.collection("quotes")
                 } else {
-                    db.collection("quotes").whereEqualTo("createdBy", uid)
+                    db.collection("quotes")
+                        .whereEqualTo("createdBy", uid)
                 }
 
                 query.get()
                     .addOnSuccessListener { result ->
+
                         val quotes = result.documents
-                            .map { document -> document.toHistoryItem() }
-                            .sortedByDescending { it.createdAtMillis }
+                            .map { document ->
+                                document.toHistoryItem()
+                            }
+                            .sortedByDescending {
+                                it.createdAtMillis
+                            }
 
                         onSuccess(quotes)
                     }
@@ -98,33 +110,167 @@ object QuoteHistoryRepository {
             }
     }
 
+    // ==========================================
+    // ELIMINAR COTIZACIÓN
+    // SOLO ADMIN: DRAFT O CANCELLED
+    // ==========================================
+
+    fun deleteQuote(
+        quoteId: String,
+        onSuccess: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+
+        if (uid.isNullOrBlank()) {
+            onError(
+                IllegalStateException("No hay una sesión iniciada.")
+            )
+            return
+        }
+
+        // Verificar rol del usuario.
+        db.collection("users")
+            .document(uid)
+            .get()
+            .addOnSuccessListener { profile ->
+
+                if (profile.getString("role") != "admin") {
+                    onError(
+                        SecurityException(
+                            "Solo un administrador puede eliminar cotizaciones."
+                        )
+                    )
+                    return@addOnSuccessListener
+                }
+
+                val quoteRef = db.collection("quotes")
+                    .document(quoteId)
+
+                // Verificar que exista y que su estado permita eliminarla.
+                quoteRef.get()
+                    .addOnSuccessListener { quote ->
+
+                        if (!quote.exists()) {
+                            onError(
+                                IllegalStateException(
+                                    "La cotización ya no existe."
+                                )
+                            )
+                            return@addOnSuccessListener
+                        }
+
+                        val status = quote.getString("status")
+
+                        if (status != "DRAFT" && status != "CANCELLED") {
+                            onError(
+                                SecurityException(
+                                    "Solo se pueden eliminar cotizaciones en borrador o canceladas."
+                                )
+                            )
+                            return@addOnSuccessListener
+                        }
+
+                        // Consultar historial de cambios.
+                        quoteRef.collection("statusHistory")
+                            .get()
+                            .addOnSuccessListener { history ->
+
+                                val historyDocs = history.documents
+
+                                fun deleteHistoryChunk(startIndex: Int) {
+
+                                    if (startIndex >= historyDocs.size) {
+
+                                        // Eliminar documento principal al final.
+                                        quoteRef.delete()
+                                            .addOnSuccessListener {
+                                                onSuccess()
+                                            }
+                                            .addOnFailureListener { exception ->
+                                                onError(exception)
+                                            }
+
+                                        return
+                                    }
+
+                                    val endIndex = minOf(
+                                        startIndex + 450,
+                                        historyDocs.size
+                                    )
+
+                                    val batch = db.batch()
+
+                                    for (index in startIndex until endIndex) {
+                                        batch.delete(
+                                            historyDocs[index].reference
+                                        )
+                                    }
+
+                                    batch.commit()
+                                        .addOnSuccessListener {
+                                            deleteHistoryChunk(endIndex)
+                                        }
+                                        .addOnFailureListener { exception ->
+                                            onError(exception)
+                                        }
+                                }
+
+                                deleteHistoryChunk(0)
+                            }
+                            .addOnFailureListener { exception ->
+                                onError(exception)
+                            }
+                    }
+                    .addOnFailureListener { exception ->
+                        onError(exception)
+                    }
+            }
+            .addOnFailureListener { exception ->
+                onError(exception)
+            }
+    }
+
+    // ==========================================
+    // CONVERTIR DOCUMENTO A MODELO
+    // ==========================================
+
     private fun DocumentSnapshot.toHistoryItem(): QuoteHistoryItem {
+
         val itemMaps = (get("items") as? List<*>)
             .orEmpty()
             .mapNotNull { it as? Map<*, *> }
 
         val historyLines = itemMaps.map { item ->
+
             val quantity = item.intValue("quantity")
 
-            // Compatibilidad con cotizaciones antiguas que no guardaban
-            // todos los importes desglosados.
             val storedUnitTotal = item.doubleValue("unitTotal")
+
             val unitListPrice = item.doubleValue(
                 "unitListPrice",
                 fallback = storedUnitTotal
             )
+
             val unitIva = item.doubleValue("unitIva")
-            val unitTotal = roundMoney(unitListPrice + unitIva)
+
+            val unitTotal = roundMoney(
+                unitListPrice + unitIva
+            )
+
             val lineSubtotal = item.doubleValue(
                 "lineSubtotal",
                 fallback = unitListPrice * quantity
             )
+
             val lineIva = item.doubleValue(
                 "lineIva",
                 fallback = unitIva * quantity
             )
-            // Siempre alinear el importe de línea con sus componentes.
-            val lineTotal = roundMoney(lineSubtotal + lineIva)
+
+            val lineTotal = roundMoney(
+                lineSubtotal + lineIva
+            )
 
             QuoteHistoryLine(
                 productId = item.stringValue("productId"),
@@ -142,18 +288,29 @@ object QuoteHistoryRepository {
             )
         }
 
-        val calculatedSubtotal = historyLines.sumOf { it.lineSubtotal }
-        val calculatedIva = historyLines.sumOf { it.lineIva }
+        val calculatedSubtotal = historyLines.sumOf {
+            it.lineSubtotal
+        }
 
-        val createdAtMillis = getTimestamp("createdAt")?.toDate()?.time
+        val calculatedIva = historyLines.sumOf {
+            it.lineIva
+        }
+
+        val createdAtMillis = getTimestamp("createdAt")
+            ?.toDate()
+            ?.time
             ?: (get("createdAtMillis") as? Number)?.toLong()
             ?: 0L
 
-        val subtotal = getDouble("subtotal") ?: calculatedSubtotal
-        val iva = getDouble("iva") ?: calculatedIva
-        // Se recalcula para que ninguna cotización muestre total distinto
-        // de la suma de subtotal + IVA.
-        val consistentTotal = roundMoney(subtotal + iva)
+        val subtotal = getDouble("subtotal")
+            ?: calculatedSubtotal
+
+        val iva = getDouble("iva")
+            ?: calculatedIva
+
+        val consistentTotal = roundMoney(
+            subtotal + iva
+        )
 
         return QuoteHistoryItem(
             id = id,
@@ -182,6 +339,10 @@ object QuoteHistoryRepository {
             items = historyLines
         )
     }
+
+    // ==========================================
+    // CONVERSIONES
+    // ==========================================
 
     private fun Map<*, *>.stringValue(key: String): String {
         return this[key] as? String ?: ""

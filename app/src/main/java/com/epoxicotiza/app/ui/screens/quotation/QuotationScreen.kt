@@ -19,16 +19,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.RadioButtonDefaults
+
+import com.epoxicotiza.app.data.clients.Client
+import com.epoxicotiza.app.data.clients.ClientRepository
 import com.epoxicotiza.app.ui.components.CovercreteLogo
 
 private val Navy = Color(0xFF071321)
@@ -46,6 +54,7 @@ private val GoldLight = Color(0xFFF3C65B)
 private val White = Color(0xFFFFFFFF)
 private val Gray = Color(0xFFAAB5C0)
 private val BorderGray = Color(0xFF435365)
+private val Red = Color(0xFFFF7777)
 
 enum class QuoteType {
     MATERIALS_ONLY,
@@ -67,10 +76,20 @@ fun QuotationScreen(
     onBackClick: () -> Unit = {},
     onContinueClick: (QuoteDraft) -> Unit = {}
 ) {
+
+    // ======================================
+    // DATOS DEL CLIENTE
+    // ======================================
+
     var customerName by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     var attendedBy by rememberSaveable { mutableStateOf("") }
+
+    // ======================================
+    // INFORMACIÓN DEL PROYECTO
+    // ======================================
+
     var projectName by rememberSaveable { mutableStateOf("") }
     var area by rememberSaveable { mutableStateOf("") }
 
@@ -80,11 +99,81 @@ fun QuotationScreen(
 
     val quoteType = QuoteType.valueOf(quoteTypeName)
 
-    val canContinue = customerName.isNotBlank() &&
-            phone.isNotBlank() &&
-            projectName.isNotBlank() &&
-            area.isNotBlank() &&
-            (area.toDoubleOrNull() ?: 0.0) > 0.0
+    // ======================================
+    // DIRECTORIO DE CLIENTES
+    // ======================================
+
+    var clients by remember {
+        mutableStateOf<List<Client>>(emptyList())
+    }
+
+    var isLoadingClients by remember {
+        mutableStateOf(false)
+    }
+
+    var clientsError by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var clientsMenuExpanded by remember {
+        mutableStateOf(false)
+    }
+
+    var selectedClientName by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    // Consultar clientes registrados al abrir la pantalla.
+    LaunchedEffect(Unit) {
+
+        isLoadingClients = true
+        clientsError = null
+
+        ClientRepository.getClients(
+
+            onSuccess = { result ->
+                clients = result
+                isLoadingClients = false
+            },
+
+            onError = { exception ->
+                clientsError = exception.localizedMessage
+                    ?: "No se pudieron consultar los clientes."
+
+                isLoadingClients = false
+            }
+        )
+    }
+
+    // ======================================
+    // SELECCIONAR CLIENTE
+    // ======================================
+
+    fun selectClient(client: Client) {
+
+        customerName = client.name
+        phone = client.phone
+        address = client.address
+
+        selectedClientName = client.name
+
+        clientsMenuExpanded = false
+    }
+
+    // ======================================
+    // VALIDACIÓN
+    // ======================================
+
+    val canContinue =
+        customerName.isNotBlank() &&
+                phone.isNotBlank() &&
+                projectName.isNotBlank() &&
+                area.isNotBlank() &&
+                (area.toDoubleOrNull() ?: 0.0) > 0.0
+
+    // ======================================
+    // INTERFAZ
+    // ======================================
 
     Column(
         modifier = Modifier
@@ -93,6 +182,7 @@ fun QuotationScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
+
         TextButton(onClick = onBackClick) {
             Text(
                 text = "‹  Volver",
@@ -126,11 +216,122 @@ fun QuotationScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // ======================================
+        // 1. DATOS DEL CLIENTE
+        // ======================================
+
         SectionTitle("1. Datos del cliente")
+
+        Text(
+            text = "Selecciona un cliente registrado o captura uno nuevo.",
+            color = Gray,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // BOTÓN DE CLIENTES REGISTRADOS
+        Column {
+
+            OutlinedButton(
+                onClick = {
+                    clientsMenuExpanded = true
+                },
+                enabled = !isLoadingClients && clients.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+
+                Text(
+                    text = when {
+                        isLoadingClients ->
+                            "Cargando clientes..."
+
+                        selectedClientName.isNotBlank() ->
+                            "Cliente: $selectedClientName"
+
+                        clients.isNotEmpty() ->
+                            "Seleccionar cliente registrado"
+
+                        else ->
+                            "No hay clientes registrados"
+                    },
+                    color = GoldLight
+                )
+            }
+
+            DropdownMenu(
+                expanded = clientsMenuExpanded,
+                onDismissRequest = {
+                    clientsMenuExpanded = false
+                },
+                modifier = Modifier
+                    .background(CardColor)
+            ) {
+
+                clients.forEach { client ->
+
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = client.name,
+                                    color = White,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    text = client.phone,
+                                    color = Gray,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        },
+                        onClick = {
+                            selectClient(client)
+                        }
+                    )
+                }
+            }
+        }
+
+        if (clientsError != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = clientsError ?: "",
+                color = Red,
+                fontSize = 12.sp
+            )
+        }
+
+        if (selectedClientName.isNotBlank()) {
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            TextButton(
+                onClick = {
+                    customerName = ""
+                    phone = ""
+                    address = ""
+                    selectedClientName = ""
+                }
+            ) {
+                Text(
+                    text = "Limpiar selección y capturar otro cliente",
+                    color = GoldLight
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         QuoteInput(
             value = customerName,
-            onValueChange = { customerName = it },
+            onValueChange = {
+                customerName = it
+                selectedClientName = ""
+            },
             label = "Nombre del cliente"
         )
 
@@ -138,7 +339,10 @@ fun QuotationScreen(
 
         QuoteInput(
             value = phone,
-            onValueChange = { phone = it },
+            onValueChange = {
+                phone = it
+                selectedClientName = ""
+            },
             label = "Teléfono",
             keyboardType = KeyboardType.Phone
         )
@@ -147,7 +351,10 @@ fun QuotationScreen(
 
         QuoteInput(
             value = address,
-            onValueChange = { address = it },
+            onValueChange = {
+                address = it
+                selectedClientName = ""
+            },
             label = "Dirección del proyecto",
             singleLine = false
         )
@@ -161,6 +368,10 @@ fun QuotationScreen(
         )
 
         Spacer(modifier = Modifier.height(24.dp))
+
+        // ======================================
+        // 2. INFORMACIÓN DEL PROYECTO
+        // ======================================
 
         SectionTitle("2. Información del proyecto")
 
@@ -180,6 +391,10 @@ fun QuotationScreen(
         )
 
         Spacer(modifier = Modifier.height(24.dp))
+
+        // ======================================
+        // 3. TIPO DE COTIZACIÓN
+        // ======================================
 
         SectionTitle("3. Tipo de cotización")
 
@@ -207,14 +422,20 @@ fun QuotationScreen(
             description = "Incluye materiales y el servicio de instalación.",
             selected = quoteType == QuoteType.MATERIALS_AND_INSTALLATION,
             onClick = {
-                quoteTypeName = QuoteType.MATERIALS_AND_INSTALLATION.name
+                quoteTypeName =
+                    QuoteType.MATERIALS_AND_INSTALLATION.name
             }
         )
 
         Spacer(modifier = Modifier.height(28.dp))
 
+        // ======================================
+        // CONTINUAR
+        // ======================================
+
         Button(
             onClick = {
+
                 onContinueClick(
                     QuoteDraft(
                         customerName = customerName.trim(),
@@ -239,6 +460,7 @@ fun QuotationScreen(
                 disabledContentColor = Gray
             )
         ) {
+
             Text(
                 text = "Continuar",
                 fontSize = 17.sp,
@@ -258,8 +480,13 @@ fun QuotationScreen(
     }
 }
 
+// ==========================================
+// TÍTULOS DE SECCIÓN
+// ==========================================
+
 @Composable
 private fun SectionTitle(title: String) {
+
     Text(
         text = title,
         color = GoldLight,
@@ -270,6 +497,10 @@ private fun SectionTitle(title: String) {
     Spacer(modifier = Modifier.height(12.dp))
 }
 
+// ==========================================
+// CAMPOS DE TEXTO
+// ==========================================
+
 @Composable
 private fun QuoteInput(
     value: String,
@@ -278,6 +509,7 @@ private fun QuoteInput(
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true
 ) {
+
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -285,7 +517,9 @@ private fun QuoteInput(
         modifier = Modifier.fillMaxWidth(),
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboardType
+        ),
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = White,
@@ -301,6 +535,10 @@ private fun QuoteInput(
     )
 }
 
+// ==========================================
+// TARJETAS DE TIPO DE COTIZACIÓN
+// ==========================================
+
 @Composable
 private fun QuoteTypeCard(
     title: String,
@@ -308,6 +546,7 @@ private fun QuoteTypeCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -320,16 +559,18 @@ private fun QuoteTypeCard(
             color = if (selected) Gold else BorderGray
         )
     ) {
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+
             RadioButton(
                 selected = selected,
                 onClick = onClick,
-                colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                colors = RadioButtonDefaults.colors(
                     selectedColor = Gold,
                     unselectedColor = Gray
                 )
@@ -340,6 +581,7 @@ private fun QuoteTypeCard(
                     .weight(1f)
                     .padding(start = 8.dp)
             ) {
+
                 Text(
                     text = title,
                     color = White,
@@ -358,4 +600,3 @@ private fun QuoteTypeCard(
         }
     }
 }
-

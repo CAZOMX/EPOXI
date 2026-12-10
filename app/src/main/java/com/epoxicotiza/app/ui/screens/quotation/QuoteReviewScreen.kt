@@ -60,7 +60,8 @@ fun QuoteReviewScreen(
     draft: QuoteDraft,
     selectedMaterials: List<SelectedMaterial>,
     onEditQuoteClick: () -> Unit,
-    onEditMaterialsClick: () -> Unit
+    onEditMaterialsClick: () -> Unit,
+    onQuoteSavedConfirmed: () -> Unit
 ) {
 
     // ======================================
@@ -740,6 +741,25 @@ fun QuoteReviewScreen(
                         color = Gray,
                         fontSize = 12.sp
                     )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = onQuoteSavedConfirmed,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Gold,
+                            contentColor = Navy
+                        )
+                    ) {
+                        Text(
+                            text = "Confirmar y volver al inicio",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 

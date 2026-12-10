@@ -34,6 +34,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -47,10 +48,15 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
 
     // BASE DE DATOS EN LA NUBE
+
     implementation("com.google.firebase:firebase-firestore")
+
+    // CLOUD FUNCTIONS
+    implementation("com.google.firebase:firebase-functions")
 
     // RECAPTCHA
     implementation("com.google.android.recaptcha:recaptcha:18.5.1")
+    implementation("androidx.compose.material:material-icons-extended")
 
     // COMPOSE
     implementation(platform(libs.androidx.compose.bom))

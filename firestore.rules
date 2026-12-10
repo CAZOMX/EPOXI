@@ -1,0 +1,325 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == "admin";
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isQuoteOwner() {
+      return signedIn()
+        && resource.data.createdBy == request.auth.uid;
+    }
+
+    function validQuoteStatus(status) {
+      return status in [
+        'DRAFT',
+        'SENT',
+        'IN_REVIEW',
+        'ACCEPTED',
+        'REJECTED',
+        'CANCELLED'
+      ];
+    }
+
+
+
+    match /users/{userId} {
+
+      allow read: if signedIn()
+        && (isOwner(userId) || isAdmin());
+
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role == "user"
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'createdAt'
+        ]);
+
+      allow update, delete: if isAdmin();
+    }
+
+
+    match /functionalities/{documentId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+
+    match /kits/{documentId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+
+    match /products/{documentId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+
+
+    match /priceLists/{documentId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+
+    match /prices/{documentId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+
+    match /clients/{clientId} {
+
+      allow read: if signedIn()
+        && (
+          isAdmin()
+          || resource.data.createdBy == request.auth.uid
+        );
+
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'name',
+          'phone',
+          'email',
+          'address',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]);
+
+      allow update, delete: if signedIn()
+        && (
+          isAdmin()
+          || resource.data.createdBy == request.auth.uid
+        );
+    }
+
+
+
+    match /quotes/{quoteId} {
+
+      allow read: if signedIn()
+        && (
+          isAdmin()
+          || resource.data.createdBy == request.auth.uid
+        );
+
+      allow create: if signedIn()
+
+        && request.resource.data.createdBy == request.auth.uid
+
+        && request.resource.data.quoteId == quoteId
+
+        && request.resource.data.status == 'DRAFT'
+
+        && request.resource.data.keys().hasAll([
+          'quoteId',
+          'quoteNumber',
+          'createdBy',
+          'createdAt',
+          'updatedAt',
+          'status',
+          'customerName',
+          'phone',
+          'address',
+          'projectName',
+          'areaSquareMeters',
+          'quoteType',
+          'priceListId',
+          'priceListName',
+          'priceListValidFrom',
+          'items',
+          'itemsCount',
+          'totalUnits',
+          'currency',
+          'subtotal',
+          'iva',
+          'total',
+          'installationIncluded',
+          'installationPending',
+          'totalIncludesInstallation'
+        ])
+
+        && request.resource.data.keys().hasOnly([
+          'quoteId',
+          'quoteNumber',
+          'createdBy',
+          'createdAt',
+          'updatedAt',
+          'status',
+          'customerName',
+          'phone',
+          'address',
+          'attendedBy',
+          'projectName',
+          'areaSquareMeters',
+          'quoteType',
+          'priceListId',
+          'priceListName',
+          'priceListValidFrom',
+          'items',
+          'itemsCount',
+          'totalUnits',
+          'currency',
+          'subtotal',
+          'iva',
+          'total',
+          'installationIncluded',
+          'installationPending',
+          'totalIncludesInstallation'
+        ])
+
+        && request.resource.data.customerName is string
+        && request.resource.data.phone is string
+        && request.resource.data.address is string
+        && request.resource.data.projectName is string
+        && request.resource.data.quoteType is string
+        && request.resource.data.priceListId is string
+        && request.resource.data.items is list
+        && request.resource.data.itemsCount is int
+        && request.resource.data.totalUnits is number
+        && request.resource.data.currency is string
+        && request.resource.data.subtotal is number
+        && request.resource.data.iva is number
+        && request.resource.data.total is number
+        && request.resource.data.installationIncluded is bool
+        && request.resource.data.installationPending is bool
+        && request.resource.data.totalIncludesInstallation is bool
+        && (
+          !('attendedBy' in request.resource.data)
+          || (
+            request.resource.data.attendedBy is string
+            && request.resource.data.attendedBy.size() <= 120
+          )
+        );
+
+
+      allow update: if signedIn()
+
+        && (
+          isAdmin()
+          || resource.data.createdBy == request.auth.uid
+        )
+
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'updatedAt'
+          ])
+
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasAll([
+            'status',
+            'updatedAt'
+          ])
+
+        && validQuoteStatus(request.resource.data.status)
+
+        && request.resource.data.updatedAt is timestamp
+
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.quoteId == resource.data.quoteId
+        && request.resource.data.quoteNumber == resource.data.quoteNumber;
+
+      allow delete: if isAdmin()
+        && resource.data.status in [
+          'DRAFT',
+          'CANCELLED'
+        ];
+
+      match /statusHistory/{eventId} {
+
+     
+        allow read: if signedIn()
+          && (
+            isAdmin()
+            || get(
+              /databases/$(database)/documents/quotes/$(quoteId)
+            ).data.createdBy == request.auth.uid
+          );
+
+      
+        allow create: if signedIn()
+
+          && (
+            isAdmin()
+            || get(
+              /databases/$(database)/documents/quotes/$(quoteId)
+            ).data.createdBy == request.auth.uid
+          )
+
+          && request.resource.data.keys().hasAll([
+            'status',
+            'note',
+            'changedBy',
+            'changedByName',
+            'createdAt'
+          ])
+
+          && request.resource.data.keys().hasOnly([
+            'status',
+            'note',
+            'changedBy',
+            'changedByName',
+            'createdAt'
+          ])
+
+          && validQuoteStatus(request.resource.data.status)
+
+          && request.resource.data.changedBy == request.auth.uid
+
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 500
+
+          && request.resource.data.changedByName is string
+          && request.resource.data.changedByName.size() <= 120
+
+          && request.resource.data.createdAt is timestamp;
+
+        allow update: if false;
+
+        allow delete: if isAdmin()
+          && get(
+            /databases/$(database)/documents/quotes/$(quoteId)
+          ).data.status in [
+            'DRAFT',
+            'CANCELLED'
+          ];
+      }
+    }
+
+
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -3,27 +3,50 @@ package com.epoxicotiza.app.ui.screens.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.epoxicotiza.app.ui.components.CovercreteLogo
+
+// ======================================
+// COLORES COVERCRETE
+// ======================================
 
 private val Navy = Color(0xFF071321)
-private val CardColor = Color(0xFF172534)
+private val NavyCard = Color(0xFF102235)
 private val Gold = Color(0xFFDDAA35)
-private val White = Color.White
-private val Gray = Color(0xFFAAB5C0)
+private val White = Color(0xFFF5F7FA)
+private val Gray = Color(0xFFB8C2CC)
+private val GoldDark = Color(0xFF352B19)
+
+// ======================================
+// MODELO DE OPCIONES
+// ======================================
+
+private data class HomeOption(
+    val title: String,
+    val description: String,
+    val symbol: String,
+    val onClick: () -> Unit
+)
+
+// ======================================
+// PANTALLA PRINCIPAL
+// ======================================
 
 @Composable
 fun HomeScreen(
@@ -31,262 +54,350 @@ fun HomeScreen(
     onLogoutClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
     isAdmin: Boolean = false,
-    onAdminPricesClick: () -> Unit = {}
+    onAdminPricesClick: () -> Unit = {},
+    onAdminDashboardClick: () -> Unit = {},
+    onUsersAdminClick: () -> Unit = {},
+    onClientsClick: () -> Unit = {},
+    onInventoryClick: () -> Unit = {}
 ) {
 
-    BoxWithConstraints(
+    // OPCIONES DEL MENÚ
+
+    val options = buildList {
+
+        add(
+            HomeOption(
+                title = "Nueva cotización",
+                description = "Crear una nueva cotización",
+                symbol = "＋",
+                onClick = onNewQuoteClick
+            )
+        )
+
+        add(
+            HomeOption(
+                title = "Historial",
+                description = "Consultar cotizaciones anteriores",
+                symbol = "▤",
+                onClick = onHistoryClick
+            )
+        )
+
+        add(
+            HomeOption(
+                title = "Clientes",
+                description = "Directorio de clientes",
+                symbol = "♙",
+                onClick = onClientsClick
+            )
+        )
+
+        add(
+            HomeOption(
+                title = "Inventario",
+                description = "Consultar materiales y productos",
+                symbol = "▦",
+                onClick = onInventoryClick
+            )
+        )
+
+        if (isAdmin) {
+
+            add(
+                HomeOption(
+                    title = "Panel administrativo",
+                    description = "Estadísticas y actividad comercial",
+                    symbol = "▥",
+                    onClick = onAdminDashboardClick
+                )
+            )
+
+            add(
+                HomeOption(
+                    title = "Administrar precios",
+                    description = "Listas de precios y productos",
+                    symbol = "$",
+                    onClick = onAdminPricesClick
+                )
+            )
+
+            add(
+                HomeOption(
+                    title = "Administrar usuarios",
+                    description = "Control de cuentas y permisos",
+                    symbol = "♙",
+                    onClick = onUsersAdminClick
+                )
+            )
+        }
+    }
+
+    // CONTENEDOR PRINCIPAL
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Navy)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(
+                horizontal = 20.dp,
+                vertical = 14.dp
+            )
     ) {
 
-        // Detectar pantallas compactas.
-        val compact = maxWidth < 380.dp || maxHeight < 720.dp
+        // ENCABEZADO
 
-        val horizontalPadding = if (compact) 16.dp else 22.dp
-        val cardHeight = if (compact) 145.dp else 165.dp
-        val logoHeight = if (compact) 62.dp else 75.dp
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    horizontal = horizontalPadding,
-                    vertical = if (compact) 12.dp else 20.dp
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
 
-            // ENCABEZADO
+            Column {
+
+                Text(
+                    text = "COVERCRETE",
+                    color = Gold,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.5.sp
+                )
+
+                Spacer(Modifier.height(3.dp))
+
+                Text(
+                    text = "CONSTRUCTION PARTNER",
+                    color = Gray,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.7.sp
+                )
+            }
+
+            Surface(
+                color = GoldDark,
+                shape = RoundedCornerShape(20.dp)
+            ) {
+
+                Text(
+                    text = if (isAdmin) "ADMIN" else "USER",
+                    color = Gold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(
+                        horizontal = 13.dp,
+                        vertical = 7.dp
+                    )
+                )
+            }
+        }
+
+        Spacer(Modifier.height(30.dp))
+
+        // BIENVENIDA
+
+        Text(
+            text = if (isAdmin) {
+                "Panel principal"
+            } else {
+                "Bienvenido"
+            },
+            color = White,
+            fontSize = 27.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            text = if (isAdmin) {
+                "Administración y control de COVERCRETE"
+            } else {
+                "Bienvenido a COVERCRETE"
+            },
+            color = Gray,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+
+        Spacer(Modifier.height(24.dp))
+
+        // CUADRÍCULA DE OPCIONES
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+            contentPadding = PaddingValues(
+                top = 3.dp,
+                bottom = 12.dp
+            )
+        ) {
+
+            items(
+                items = options,
+                key = { it.title }
+            ) { option ->
+
+                HomeOptionCard(option = option)
+            }
+        }
+
+        // PIE DE PÁGINA
+
+        Text(
+            text = "COVERCRETE S.A. de C.V.",
+            color = Gray.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.7.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        )
+
+        // BOTÓN CERRAR SESIÓN FIJO ABAJO
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clickable {
+                    onLogoutClick()
+                },
+            shape = RoundedCornerShape(13.dp),
+            color = Color(0xFF192C3E),
+            border = BorderStroke(
+                1.dp,
+                Gold.copy(alpha = 0.75f)
+            )
+        ) {
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(logoHeight),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
 
-                CovercreteLogo(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(logoHeight)
-                )
-
                 Text(
-                    text = "☰",
-                    color = White,
-                    fontSize = if (compact) 25.sp else 28.sp
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) 22.dp else 30.dp
-                )
-            )
-
-            // BIENVENIDA
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-
-                Text(
-                    text = "Bienvenido",
-                    color = White,
-                    fontSize = if (compact) 27.sp else 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    text = "↪",
+                    color = Gold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
                 )
 
-                Spacer(modifier = Modifier.height(3.dp))
-
-                Text(
-                    text = "¿Qué deseas hacer hoy?",
-                    color = Gray,
-                    fontSize = if (compact) 15.sp else 16.sp,
-                    maxLines = 1
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) 20.dp else 28.dp
-                )
-            )
-
-            // PRIMERA FILA
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-
-                HomeCard(
-                    title = "Nueva cotización",
-                    description = "Crea y calcula presupuestos",
-                    modifier = Modifier.weight(1f),
-                    onClick = onNewQuoteClick,
-                    highlighted = true,
-                    cardHeight = cardHeight,
-                    compact = compact
-                )
-
-                HomeCard(
-                    title = "Historial",
-                    description = "Consulta tus cotizaciones",
-                    modifier = Modifier.weight(1f),
-                    onClick = onHistoryClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // SEGUNDA FILA
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-
-                HomeCard(
-                    title = "Clientes",
-                    description = "Administra tus contactos",
-                    modifier = Modifier.weight(1f),
-                    onClick = {},
-                    cardHeight = cardHeight,
-                    compact = compact
-                )
-
-                HomeCard(
-                    title = "Inventario",
-                    description = "Controla materiales y costos",
-                    modifier = Modifier.weight(1f),
-                    onClick = {},
-                    cardHeight = cardHeight,
-                    compact = compact
-                )
-            }
-
-            // ADMINISTRACIÓN
-            if (isAdmin) {
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                HomeCard(
-                    title = "Administrar precios",
-                    description = "Actualiza precios y productos",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onAdminPricesClick,
-                    highlighted = true,
-                    cardHeight = if (compact) 112.dp else 125.dp,
-                    compact = compact,
-                    horizontal = true
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) 18.dp else 25.dp
-                )
-            )
-
-            // CERRAR SESIÓN
-            OutlinedButton(
-                onClick = onLogoutClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (compact) 48.dp else 54.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = Gold
-                ),
-                border = BorderStroke(
-                    1.dp,
-                    Color(0xFF435365)
-                )
-            ) {
+                Spacer(Modifier.width(9.dp))
 
                 Text(
                     text = "Cerrar sesión",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 14.sp else 15.sp
+                    color = White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
+// ======================================
+// TARJETA DE OPCIONES
+// ======================================
+
 @Composable
-private fun HomeCard(
-    title: String,
-    description: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    highlighted: Boolean = false,
-    cardHeight: Dp = 145.dp,
-    compact: Boolean = false,
-    horizontal: Boolean = false
+private fun HomeOptionCard(
+    option: HomeOption
 ) {
 
     Card(
-        onClick = onClick,
-        modifier = modifier.height(cardHeight),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(185.dp)
+            .clickable {
+                option.onClick()
+            },
+        shape = RoundedCornerShape(19.dp),
         colors = CardDefaults.cardColors(
-            containerColor = CardColor
+            containerColor = NavyCard
         ),
         border = BorderStroke(
-            1.dp,
-            if (highlighted) Gold else Color(0xFF344353)
+            width = 1.dp,
+            color = Gold.copy(alpha = 0.38f)
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 3.dp
         )
     ) {
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(
-                    horizontal = if (compact) 13.dp else 16.dp,
-                    vertical = if (compact) 11.dp else 15.dp
-                ),
-            verticalArrangement = Arrangement.Center
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
 
-            Text(
-                text = "◆",
-                color = Gold,
-                fontSize = if (compact) 20.sp else 24.sp
-            )
+            // ICONO
 
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) 5.dp else 8.dp
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = GoldDark.copy(alpha = 0.75f)
+            ) {
+
+                Box(
+                    modifier = Modifier.size(43.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+
+                    Text(
+                        text = option.symbol,
+                        color = Gold,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // INFORMACIÓN
+
+            Column {
+
+                Text(
+                    text = option.title,
+                    color = White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 21.sp
                 )
-            )
 
-            Text(
-                text = title,
-                color = White,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (compact) 14.sp else 16.sp,
-                lineHeight = if (compact) 18.sp else 21.sp,
-                maxLines = if (horizontal) 1 else 2,
-                overflow = TextOverflow.Ellipsis
-            )
+                Spacer(Modifier.height(7.dp))
 
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) 4.dp else 6.dp
+                Text(
+                    text = option.description,
+                    color = Gray,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
                 )
-            )
+            }
 
-            Text(
-                text = description,
-                color = Gray,
-                fontSize = if (compact) 11.sp else 13.sp,
-                lineHeight = if (compact) 15.sp else 18.sp,
-                maxLines = if (horizontal) 2 else 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            // INDICADOR
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+
+                Text(
+                    text = "→",
+                    color = Gold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
