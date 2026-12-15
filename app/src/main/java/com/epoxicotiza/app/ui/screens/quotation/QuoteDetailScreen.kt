@@ -1,4 +1,3 @@
-
 package com.epoxicotiza.app.ui.screens.quotation
 
 import android.content.Context
@@ -34,6 +33,7 @@ private val DetailCard = Color(0xFF102235)
 private val DetailGold = Color(0xFFDDAA35)
 private val DetailWhite = Color.White
 private val DetailGray = Color(0xFFB9C3CE)
+private val DetailDiscountGreen = Color(0xFF81C784)
 
 @Composable
 fun QuoteDetailScreen(
@@ -111,15 +111,18 @@ fun QuoteDetailScreen(
 
             DetailSection(title = "INFORMACIÓN GENERAL") {
                 DetailText("Folio", quote.quoteNumber)
+
                 DetailText(
                     "Fecha",
                     detailDate(quote.createdAtMillis)
                 )
+
                 DetailText(
                     "Estado",
                     detailStatus(quote.status),
                     DetailGold
                 )
+
                 DetailText(
                     "Responsable",
                     quote.attendedBy.ifBlank {
@@ -234,7 +237,7 @@ fun QuoteDetailScreen(
                 }
             }
 
-            // RESUMEN
+            // RESUMEN DE COTIZACIÓN
 
             DetailSection(title = "RESUMEN DE COTIZACIÓN") {
 
@@ -242,6 +245,27 @@ fun QuoteDetailScreen(
                     "Subtotal",
                     detailMoney(quote.subtotal, quote.currency)
                 )
+
+                // Mostrar únicamente si se aplicó un descuento.
+                if (
+                    quote.discountPercent > 0.0 ||
+                    quote.discountAmount > 0.0
+                ) {
+                    DetailText(
+                        "Descuento (${detailPercent(quote.discountPercent)})",
+                        "-${detailMoney(quote.discountAmount, quote.currency)}",
+                        DetailDiscountGreen,
+                        bold = true
+                    )
+
+                    DetailText(
+                        "Subtotal con descuento",
+                        detailMoney(
+                            quote.discountedSubtotal,
+                            quote.currency
+                        )
+                    )
+                }
 
                 DetailText(
                     "IVA",
@@ -269,7 +293,8 @@ fun QuoteDetailScreen(
                     )
                 }
 
-                if (!quote.totalIncludesInstallation &&
+                if (
+                    !quote.totalIncludesInstallation &&
                     quote.installationIncluded
                 ) {
                     Text(
@@ -531,6 +556,21 @@ private fun openWhatsApp(
         return
     }
 
+    val discountText = if (
+        quote.discountPercent > 0.0 ||
+        quote.discountAmount > 0.0
+    ) {
+        """
+
+        Subtotal: ${detailMoney(quote.subtotal, quote.currency)}
+        Descuento (${detailPercent(quote.discountPercent)}): -${detailMoney(quote.discountAmount, quote.currency)}
+        Subtotal con descuento: ${detailMoney(quote.discountedSubtotal, quote.currency)}
+        IVA: ${detailMoney(quote.iva, quote.currency)}
+        """.trimIndent()
+    } else {
+        ""
+    }
+
     val message = """
         Hola ${quote.customerName}, buen día.
 
@@ -538,6 +578,8 @@ private fun openWhatsApp(
 
         Folio: ${quote.quoteNumber}
         Proyecto: ${quote.projectName}
+        $discountText
+
         Total: ${detailMoney(quote.total, quote.currency)}
 
         Estamos a sus órdenes para cualquier duda.
@@ -667,6 +709,22 @@ private fun detailDate(timestamp: Long): String {
         "dd/MM/yyyy HH:mm",
         Locale("es", "MX")
     ).format(Date(timestamp))
+}
+
+// --------------------------------------------------
+// PORCENTAJE
+// --------------------------------------------------
+
+private fun detailPercent(value: Double): String {
+    return if (value % 1.0 == 0.0) {
+        "${value.toInt()}%"
+    } else {
+        String.format(
+            Locale("es", "MX"),
+            "%.2f%%",
+            value
+        )
+    }
 }
 
 // --------------------------------------------------

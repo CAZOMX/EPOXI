@@ -1,11 +1,10 @@
 
 package com.epoxicotiza.app.data.quotes
 
-import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
@@ -14,7 +13,7 @@ import java.util.Locale
 import java.util.UUID
 
 // ==========================================
-// MODELOS
+// PRODUCTO GUARDADO COMO COPIA HISTÓRICA
 // ==========================================
 
 data class QuoteLineSnapshot(
@@ -29,6 +28,10 @@ data class QuoteLineSnapshot(
     val unitTotal: Double
 )
 
+// ==========================================
+// INFORMACIÓN DE LA COTIZACIÓN
+// ==========================================
+
 data class QuoteSaveRequest(
     val customerName: String,
     val phone: String,
@@ -36,14 +39,22 @@ data class QuoteSaveRequest(
     val projectName: String,
     val areaSquareMeters: Double,
     val quoteType: String,
+
     val priceListId: String,
     val priceListName: String,
     val priceListValidFrom: String,
     val currency: String,
+
     val installationIncluded: Boolean,
+
     val items: List<QuoteLineSnapshot>,
-    val attendedBy: String = ""
+    val attendedBy: String = "",
+    val discountPercent: Double = 0.0
 )
+
+// ==========================================
+// RESULTADO DEL GUARDADO
+// ==========================================
 
 data class SavedQuote(
     val quoteId: String,
@@ -56,19 +67,16 @@ data class SavedQuote(
 
 object QuoteRepository {
 
-    private const val TAG = "COVERCRETE_CLIENTS"
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance("default")
+    }
 
-    private val db: FirebaseFirestore
-        get() = FirebaseFirestore.getInstance("default")
-
-    // ======================================
-    // CÁLCULO DE IMPORTES
-    // ======================================
-
+    // Redondear cantidades monetarias a dos decimales.
     private fun calculateLineAmount(
         unitPrice: Double,
         quantity: Int
     ): BigDecimal {
+
         return BigDecimal.valueOf(unitPrice)
             .multiply(BigDecimal.valueOf(quantity.toLong()))
             .setScale(2, RoundingMode.HALF_UP)
@@ -84,8 +92,6 @@ object QuoteRepository {
         onError: (Exception) -> Unit
     ) {
 
-        Log.d(TAG, "ENTRÓ A saveQuote")
-
         val uid = FirebaseAuth
             .getInstance()
             .currentUser
@@ -100,10 +106,7 @@ object QuoteRepository {
             return
         }
 
-        // ======================================
-        // VALIDAR DATOS DEL CLIENTE
-        // ======================================
-
+        // Validar datos del cliente.
         if (
             request.customerName.isBlank() ||
             request.phone.isBlank() ||
@@ -159,11 +162,8 @@ object QuoteRepository {
             return
         }
 
-        // ======================================
-        // VALIDAR MATERIALES
-        // ======================================
-
-        for (item in request.items) {
+        // Validar los materiales.
+        request.items.forEach { item ->
 
             if (
                 item.productId.isBlank() ||
@@ -196,10 +196,7 @@ object QuoteRepository {
             }
         }
 
-        // ======================================
-        // EVITAR PRODUCTOS DUPLICADOS
-        // ======================================
-
+        // Evitar productos duplicados en la misma cotización.
         if (
             request.items.map { it.productId }.distinct().size !=
             request.items.size
@@ -212,10 +209,7 @@ object QuoteRepository {
             return
         }
 
-        // ======================================
-        // CALCULAR IMPORTES
-        // ======================================
-
+        // Calcular importes desde los precios unitarios.
         val subtotal = request.items.fold(BigDecimal.ZERO) { sum, item ->
             sum.add(
                 calculateLineAmount(
@@ -234,23 +228,28 @@ object QuoteRepository {
             )
         }.setScale(2, RoundingMode.HALF_UP)
 
-        val total = request.items.fold(BigDecimal.ZERO) { sum, item ->
-            sum.add(
-                calculateLineAmount(
-                    item.unitTotal,
-                    item.quantity
-                )
-            )
-        }.setScale(2, RoundingMode.HALF_UP)
+        val requestedDiscount = request.discountPercent
+        if (!requestedDiscount.isFinite() || requestedDiscount < 0.0 || requestedDiscount > 100.0) {
+            onError(IllegalArgumentException("El porcentaje de descuento debe estar entre 0 y 100."))
+            return
+        }
+        val discountPercent = BigDecimal.valueOf(requestedDiscount)
+            .setScale(2, RoundingMode.HALF_UP)
+        val discountAmount = subtotal.multiply(discountPercent)
+            .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+        val discountedSubtotal = subtotal.subtract(discountAmount)
+            .setScale(2, RoundingMode.HALF_UP)
+        val discountedIva = ivaTotal.multiply(BigDecimal("100").subtract(discountPercent))
+            .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+        // El descuento se aplica antes del IVA, reduciendo proporcionalmente el impuesto.
+        val total = discountedSubtotal.add(discountedIva)
+            .setScale(2, RoundingMode.HALF_UP)
 
         val totalUnits = request.items.sumOf {
             it.quantity
         }
 
-        // ======================================
-        // GENERAR NÚMERO DE COTIZACIÓN
-        // ======================================
-
+        // Generar número único de cotización.
         val date = SimpleDateFormat(
             "yyyyMMdd",
             Locale.US
@@ -264,13 +263,11 @@ object QuoteRepository {
 
         val quoteNumber = "COT-$date-$suffix"
 
+        // Crear referencia de Firestore.
         val quoteReference = db.collection("quotes")
             .document()
 
-        // ======================================
-        // PREPARAR MATERIALES
-        // ======================================
-
+        // Copia de cada producto y sus importes.
         val itemsData = request.items.map { item ->
 
             val lineSubtotal = calculateLineAmount(
@@ -283,10 +280,12 @@ object QuoteRepository {
                 item.quantity
             )
 
-            val lineTotal = calculateLineAmount(
-                item.unitTotal,
-                item.quantity
-            )
+            val lineTotal = lineSubtotal.add(lineIva)
+                .setScale(2, RoundingMode.HALF_UP)
+
+            val consistentUnitTotal = BigDecimal.valueOf(item.unitListPrice)
+                .add(BigDecimal.valueOf(item.unitIva))
+                .setScale(2, RoundingMode.HALF_UP)
 
             hashMapOf<String, Any>(
                 "productId" to item.productId,
@@ -300,7 +299,7 @@ object QuoteRepository {
                 // PRECIOS UNITARIOS CONGELADOS
                 "unitListPrice" to item.unitListPrice,
                 "unitIva" to item.unitIva,
-                "unitTotal" to item.unitTotal,
+                "unitTotal" to consistentUnitTotal.toDouble(),
 
                 // IMPORTES POR CANTIDAD
                 "lineSubtotal" to lineSubtotal.toDouble(),
@@ -316,10 +315,10 @@ object QuoteRepository {
             )
         }
 
-        // ======================================
-        // DOCUMENTO PRINCIPAL DE COTIZACIÓN
-        // ======================================
+        val installationPending =
+            request.installationIncluded
 
+        // Documento principal de cotización.
         val quoteData = hashMapOf<String, Any>(
             "quoteId" to quoteReference.id,
             "quoteNumber" to quoteNumber,
@@ -341,7 +340,7 @@ object QuoteRepository {
             "areaSquareMeters" to request.areaSquareMeters,
             "quoteType" to request.quoteType,
 
-            // LISTA DE PRECIOS
+            // LISTA DE PRECIOS UTILIZADA
             "priceListId" to request.priceListId,
             "priceListName" to request.priceListName,
             "priceListValidFrom" to request.priceListValidFrom,
@@ -351,123 +350,37 @@ object QuoteRepository {
             "itemsCount" to request.items.size,
             "totalUnits" to totalUnits,
 
-            // IMPORTES
+            // IMPORTES CONGELADOS
             "currency" to request.currency,
             "subtotal" to subtotal.toDouble(),
-            "iva" to ivaTotal.toDouble(),
+            "discountPercent" to discountPercent.toDouble(),
+            "discountAmount" to discountAmount.toDouble(),
+            "discountedSubtotal" to discountedSubtotal.toDouble(),
+            "iva" to discountedIva.toDouble(),
+            "originalIva" to ivaTotal.toDouble(),
             "total" to total.toDouble(),
 
             // INSTALACIÓN
             "installationIncluded" to request.installationIncluded,
-            "installationPending" to request.installationIncluded,
+            "installationPending" to installationPending,
             "totalIncludesInstallation" to false
         )
 
-        // ======================================
-        // GUARDAR CLIENTE Y COTIZACIÓN
-        // ======================================
+        // Guardar una sola vez en Firestore.
+        quoteReference
+            .set(quoteData)
+            .addOnSuccessListener {
 
-        val clientsCollection = db.collection("clients")
-        val cleanPhone = request.phone.trim()
-
-        Log.d(
-            TAG,
-            "Buscando cliente con teléfono: $cleanPhone"
-        )
-
-        clientsCollection
-            .whereEqualTo("createdBy", uid)
-            .whereEqualTo("phone", cleanPhone)
-            .limit(1)
-            .get()
-            .addOnSuccessListener { result ->
-
-                Log.d(
-                    TAG,
-                    "Búsqueda completada. Coincidencias: ${result.size()}"
+                onSuccess(
+                    SavedQuote(
+                        quoteId = quoteReference.id,
+                        quoteNumber = quoteNumber
+                    )
                 )
-
-                val batch = db.batch()
-
-                // Si existe, actualizarlo.
-                // Si no existe, crear uno nuevo.
-                val clientReference =
-                    if (result.isEmpty) {
-                        clientsCollection.document()
-                    } else {
-                        result.documents.first().reference
-                    }
-
-                val clientData = hashMapOf<String, Any>(
-                    "name" to request.customerName.trim(),
-                    "phone" to cleanPhone,
-                    "address" to request.address.trim(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-
-                // DATOS INICIALES DE CLIENTE NUEVO
-                if (result.isEmpty) {
-                    clientData["email"] = ""
-                    clientData["notes"] = ""
-                    clientData["createdBy"] = uid
-                    clientData["createdAt"] =
-                        FieldValue.serverTimestamp()
-                }
-
-                // GUARDAR O ACTUALIZAR CLIENTE
-                batch.set(
-                    clientReference,
-                    clientData,
-                    SetOptions.merge()
-                )
-
-                // GUARDAR COTIZACIÓN
-                batch.set(
-                    quoteReference,
-                    quoteData
-                )
-
-                // CONFIRMAR AMBAS OPERACIONES
-                batch.commit()
-                    .addOnSuccessListener {
-
-                        Log.d(
-                            TAG,
-                            "Cliente y cotización guardados correctamente."
-                        )
-
-                        Log.d(
-                            TAG,
-                            "ID del cliente: ${clientReference.id}"
-                        )
-
-                        onSuccess(
-                            SavedQuote(
-                                quoteId = quoteReference.id,
-                                quoteNumber = quoteNumber
-                            )
-                        )
-                    }
-                    .addOnFailureListener { exception ->
-
-                        Log.e(
-                            TAG,
-                            "Error al guardar cliente y cotización",
-                            exception
-                        )
-
-                        onError(exception)
-                    }
             }
             .addOnFailureListener { exception ->
-
-                Log.e(
-                    TAG,
-                    "Error al consultar clientes",
-                    exception
-                )
-
                 onError(exception)
             }
     }
 }
+

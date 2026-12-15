@@ -1,4 +1,3 @@
-
 package com.epoxicotiza.app.ui.screens.login
 
 import androidx.compose.foundation.Image
@@ -64,7 +63,6 @@ fun LoginScreen(
                 .imePadding()
                 .padding(horizontal = 27.dp)
         ) {
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -96,27 +94,20 @@ fun LoginScreen(
                 Spacer(Modifier.height(30.dp))
 
                 // CORREO
-
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     enabled = !isLoading,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text("Correo electrónico", color = Gray)
-                    },
-                    leadingIcon = {
-                        Text("✉", color = Gray)
-                    },
+                    placeholder = { Text("Correo electrónico", color = Gray) },
+                    leadingIcon = { Text("✉", color = Gray) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next
                     ),
                     keyboardActions = KeyboardActions(
-                        onNext = {
-                            passwordFocus.requestFocus()
-                        }
+                        onNext = { passwordFocus.requestFocus() }
                     ),
                     shape = RoundedCornerShape(13.dp),
                     colors = loginFieldColors()
@@ -125,7 +116,6 @@ fun LoginScreen(
                 Spacer(Modifier.height(13.dp))
 
                 // CONTRASEÑA
-
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -133,17 +123,11 @@ fun LoginScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(passwordFocus),
-                    placeholder = {
-                        Text("Contraseña", color = Gray)
-                    },
-                    leadingIcon = {
-                        Text("♙", color = Gray)
-                    },
+                    placeholder = { Text("Contraseña", color = Gray) },
+                    leadingIcon = { Text("♙", color = Gray) },
                     trailingIcon = {
                         TextButton(
-                            onClick = {
-                                showPassword = !showPassword
-                            },
+                            onClick = { showPassword = !showPassword },
                             enabled = !isLoading
                         ) {
                             Text(
@@ -170,7 +154,6 @@ fun LoginScreen(
                 )
 
                 // RECUPERAR CONTRASEÑA
-
                 TextButton(
                     onClick = {
                         focusManager.clearFocus()
@@ -201,7 +184,6 @@ fun LoginScreen(
             }
 
             // BOTÓN FIJO
-
             Button(
                 onClick = { login() },
                 enabled = !isLoading &&

@@ -21,6 +21,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +63,8 @@ fun QuoteReviewScreen(
     selectedMaterials: List<SelectedMaterial>,
     onEditQuoteClick: () -> Unit,
     onEditMaterialsClick: () -> Unit,
-    onQuoteSavedConfirmed: () -> Unit
+    onQuoteSavedConfirmed: () -> Unit,
+    isAdmin: Boolean = false
 ) {
 
     // ======================================
@@ -210,6 +213,23 @@ fun QuoteReviewScreen(
         it.quantity
     }
 
+    // Descuento editable: usuarios normales hasta 20%; administradores sin límite.
+    var discountInput by remember { mutableStateOf("0") }
+    val enteredDiscount = discountInput.toBigDecimalOrNull() ?: BigDecimal.ZERO
+    val maximumDiscount = if (isAdmin) BigDecimal("100") else BigDecimal("20")
+    val discountPercent = enteredDiscount.coerceIn(BigDecimal.ZERO, maximumDiscount)
+    val discountAmount = subtotal.multiply(discountPercent)
+        .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+    val discountedSubtotal = subtotal.subtract(discountAmount)
+        .setScale(2, RoundingMode.HALF_UP)
+    // El IVA se reduce en la misma proporción que la base gravable.
+    val discountedIva = totalIva.multiply(
+        BigDecimal("100").subtract(discountPercent)
+    ).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+    val finalTotal = discountedSubtotal.add(discountedIva)
+        .setScale(2, RoundingMode.HALF_UP)
+
+
     // ======================================
     // VALIDACIONES
     // ======================================
@@ -286,30 +306,52 @@ fun QuoteReviewScreen(
                 draft.quoteType ==
                         QuoteType.MATERIALS_AND_INSTALLATION,
 
-            items = quoteLines
+            items = quoteLines,
+            discountPercent = discountPercent.toDouble()
         )
 
         isSavingQuote = true
         saveError = null
 
-        QuoteRepository.saveQuote(
-            request = request,
+        try {
+            isSavingQuote = true
+            saveError = null
 
-            onSuccess = { result ->
+            QuoteRepository.saveQuote(
+                request = request,
 
-                isSavingQuote = false
-                savedQuoteNumber = result.quoteNumber
-                saveError = null
-            },
+                onSuccess = { result ->
+                    isSavingQuote = false
+                    savedQuoteNumber = result.quoteNumber
+                    saveError = null
+                },
 
-            onError = { exception ->
+                onError = { exception ->
+                    isSavingQuote = false
 
-                isSavingQuote = false
+                    saveError = exception.message
+                        ?: "Error desconocido al guardar."
 
-                saveError = exception.localizedMessage
-                    ?: "No se pudo guardar la cotización."
-            }
-        )
+                    android.util.Log.e(
+                        "COVERCRETE_SAVE",
+                        "Error al guardar cotización",
+                        exception
+                    )
+                }
+            )
+
+        } catch (exception: Exception) {
+            isSavingQuote = false
+
+            saveError = exception.message
+                ?: "Error inesperado al guardar."
+
+            android.util.Log.e(
+                "COVERCRETE_SAVE",
+                "Excepción al iniciar guardado",
+                exception
+            )
+        }
     }
 
     // ======================================
@@ -620,26 +662,51 @@ fun QuoteReviewScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
-                        ReviewField(
-                            "Subtotal de materiales",
-                            moneyText(subtotal, currency)
+                        Text(
+                            text = if (isAdmin) "Descuento (%) · Administrador (hasta 100%)" else "Descuento (%) · Máximo 20%",
+                            color = GoldLight,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
                         )
-
-                        ReviewField(
-                            "IVA",
-                            moneyText(totalIva, currency)
-                        )
-
-                        ReviewField(
-                            if (
-                                draft.quoteType ==
-                                QuoteType.MATERIALS_AND_INSTALLATION
-                            ) {
-                                "Total de materiales"
-                            } else {
-                                "TOTAL"
+                        OutlinedTextField(
+                            value = discountInput,
+                            onValueChange = { value ->
+                                val normalized = value.replace(',', '.')
+                                if (normalized.isBlank() || normalized.matches(Regex("^\\d{0,3}(\\.\\d{0,2})?$"))) {
+                                    val requested = normalized.toBigDecimalOrNull()
+                                    discountInput = if (!isAdmin && requested != null && requested > BigDecimal("20")) {
+                                        "20"
+                                    } else if (isAdmin && requested != null && requested > BigDecimal("100")) {
+                                        "100"
+                                    } else {
+                                        normalized
+                                    }
+                                }
                             },
-                            moneyText(total, currency)
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Porcentaje de descuento") },
+                            suffix = { Text("%") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = White,
+                                unfocusedTextColor = White,
+                                focusedBorderColor = Gold,
+                                unfocusedBorderColor = Gray,
+                                focusedLabelColor = GoldLight,
+                                unfocusedLabelColor = Gray,
+                                cursorColor = Gold
+                            )
+                        )
+                        if (!isAdmin && enteredDiscount > BigDecimal("20")) {
+                            Text("El descuento máximo permitido para tu cuenta es 20%.", color = Red, fontSize = 12.sp)
+                        }
+                        ReviewField("Subtotal de materiales", moneyText(subtotal, currency))
+                        ReviewField("Descuento (${discountPercent.stripTrailingZeros().toPlainString()}%)", "- ${moneyText(discountAmount, currency)}")
+                        ReviewField("Subtotal con descuento", moneyText(discountedSubtotal, currency))
+                        ReviewField("IVA después del descuento", moneyText(discountedIva, currency))
+                        ReviewField(
+                            if (draft.quoteType == QuoteType.MATERIALS_AND_INSTALLATION) "Total de materiales" else "TOTAL A PAGAR",
+                            moneyText(finalTotal, currency)
                         )
 
                         if (missingPrices > 0) {
@@ -801,6 +868,16 @@ fun QuoteReviewScreen(
                         text = "Guardar cotización",
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
+                    )
+                }
+                if (saveError != null) {
+                    Text(
+                        text = "Error al guardar: ${saveError}",
+                        color = Red,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
                     )
                 }
             }

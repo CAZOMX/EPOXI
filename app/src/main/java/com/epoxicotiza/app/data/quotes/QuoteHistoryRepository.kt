@@ -1,4 +1,3 @@
-
 package com.epoxicotiza.app.data.quotes
 
 import java.math.BigDecimal
@@ -43,9 +42,17 @@ data class QuoteHistoryItem(
     val priceListId: String = "",
     val priceListName: String = "",
     val priceListValidFrom: String = "",
+
+    // Importes originales y descuento
     val subtotal: Double = 0.0,
+    val discountPercent: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val discountedSubtotal: Double = 0.0,
+
+    // IVA y total finales guardados en Firestore
     val iva: Double = 0.0,
     val total: Double = 0.0,
+
     val currency: String = "MXN",
     val installationIncluded: Boolean = false,
     val installationPending: Boolean = false,
@@ -129,7 +136,6 @@ object QuoteHistoryRepository {
             return
         }
 
-        // Verificar rol del usuario.
         db.collection("users")
             .document(uid)
             .get()
@@ -147,7 +153,6 @@ object QuoteHistoryRepository {
                 val quoteRef = db.collection("quotes")
                     .document(quoteId)
 
-                // Verificar que exista y que su estado permita eliminarla.
                 quoteRef.get()
                     .addOnSuccessListener { quote ->
 
@@ -171,7 +176,6 @@ object QuoteHistoryRepository {
                             return@addOnSuccessListener
                         }
 
-                        // Consultar historial de cambios.
                         quoteRef.collection("statusHistory")
                             .get()
                             .addOnSuccessListener { history ->
@@ -181,8 +185,6 @@ object QuoteHistoryRepository {
                                 fun deleteHistoryChunk(startIndex: Int) {
 
                                     if (startIndex >= historyDocs.size) {
-
-                                        // Eliminar documento principal al final.
                                         quoteRef.delete()
                                             .addOnSuccessListener {
                                                 onSuccess()
@@ -232,7 +234,7 @@ object QuoteHistoryRepository {
     }
 
     // ==========================================
-    // CONVERTIR DOCUMENTO A MODELO
+    // CONVERTIR DOCUMENTO DE FIRESTORE A MODELO
     // ==========================================
 
     private fun DocumentSnapshot.toHistoryItem(): QuoteHistoryItem {
@@ -302,15 +304,31 @@ object QuoteHistoryRepository {
             ?: (get("createdAtMillis") as? Number)?.toLong()
             ?: 0L
 
-        val subtotal = getDouble("subtotal")
+        // Subtotal original, antes de aplicar el descuento.
+        val subtotal = (get("subtotal") as? Number)?.toDouble()
             ?: calculatedSubtotal
 
-        val iva = getDouble("iva")
+        // Leer el descuento guardado en Firestore.
+        val discountPercent =
+            (get("discountPercent") as? Number)?.toDouble()
+                ?: 0.0
+
+        val discountAmount =
+            (get("discountAmount") as? Number)?.toDouble()
+                ?: roundMoney(subtotal * discountPercent / 100.0)
+
+        val discountedSubtotal =
+            (get("discountedSubtotal") as? Number)?.toDouble()
+                ?: roundMoney(subtotal - discountAmount)
+
+        // Firestore guarda aquí el IVA después del descuento.
+        val iva = (get("iva") as? Number)?.toDouble()
             ?: calculatedIva
 
-        val consistentTotal = roundMoney(
-            subtotal + iva
-        )
+        // No reconstruir el total con el subtotal original.
+        // Priorizar siempre el total guardado en Firestore.
+        val total = (get("total") as? Number)?.toDouble()
+            ?: roundMoney(discountedSubtotal + iva)
 
         return QuoteHistoryItem(
             id = id,
@@ -326,15 +344,27 @@ object QuoteHistoryRepository {
             priceListId = getString("priceListId") ?: "",
             priceListName = getString("priceListName") ?: "",
             priceListValidFrom = getString("priceListValidFrom") ?: "",
+
             subtotal = subtotal,
+            discountPercent = discountPercent,
+            discountAmount = discountAmount,
+            discountedSubtotal = discountedSubtotal,
             iva = iva,
-            total = consistentTotal,
+            total = total,
+
             currency = getString("currency")
                 ?: itemMaps.firstOrNull()?.stringValue("currency")
                 ?: "MXN",
-            installationIncluded = getBoolean("installationIncluded") ?: false,
-            installationPending = getBoolean("installationPending") ?: false,
-            totalIncludesInstallation = getBoolean("totalIncludesInstallation") ?: false,
+
+            installationIncluded =
+                getBoolean("installationIncluded") ?: false,
+
+            installationPending =
+                getBoolean("installationPending") ?: false,
+
+            totalIncludesInstallation =
+                getBoolean("totalIncludesInstallation") ?: false,
+
             createdAtMillis = createdAtMillis,
             items = historyLines
         )

@@ -1,4 +1,3 @@
-
 package com.epoxicotiza.app.ui.navigation
 
 import androidx.compose.foundation.background
@@ -27,6 +26,7 @@ import com.epoxicotiza.app.data.quotes.QuoteHistoryItem
 import com.epoxicotiza.app.ui.screens.home.HomeScreen
 import com.epoxicotiza.app.ui.screens.login.LoginScreen
 import com.epoxicotiza.app.ui.screens.login.ForgotPasswordScreen
+import com.epoxicotiza.app.ui.screens.register.RegisterScreen
 
 import com.epoxicotiza.app.ui.screens.quotation.QuotationScreen
 import com.epoxicotiza.app.ui.screens.quotation.QuoteDraft
@@ -41,41 +41,29 @@ import com.epoxicotiza.app.ui.screens.admin.UsersAdminScreen
 import com.epoxicotiza.app.ui.screens.admin.AdminDashboardScreen
 
 import com.epoxicotiza.app.ui.screens.customers.CustomersScreen
-import com.epoxicotiza.app.ui.screens.catalog.CatalogScreen
+import java.util.Locale
 
 @Composable
 fun AppNavigation() {
 
     val navController = rememberNavController()
 
-    // ======================================
     // MATERIALES SELECCIONADOS
-    // ======================================
-
     val selectedMaterials = remember {
         mutableStateOf<List<SelectedMaterial>>(emptyList())
     }
 
-    // ======================================
     // DATOS DE LA COTIZACIÓN
-    // ======================================
-
     val quoteDraft = remember {
         mutableStateOf<QuoteDraft?>(null)
     }
 
-    // ======================================
     // COTIZACIÓN SELECCIONADA DEL HISTORIAL
-    // ======================================
-
     val selectedHistoryQuote = remember {
         mutableStateOf<QuoteHistoryItem?>(null)
     }
 
-    // ======================================
     // ESTADOS DE LOGIN
-    // ======================================
-
     val isLoading = remember {
         mutableStateOf(false)
     }
@@ -88,28 +76,20 @@ fun AppNavigation() {
         mutableStateOf(false)
     }
 
-    // ======================================
-    // NAVEGACIÓN PRINCIPAL
-    // ======================================
-
     NavHost(
         navController = navController,
         startDestination = "login"
     ) {
 
-        // ==================================
+        // --------------------------------------------------
         // LOGIN
-        // ==================================
+        // --------------------------------------------------
 
         composable("login") {
 
             LoginScreen(
-
                 isLoading = isLoading.value,
-
                 errorMessage = loginError.value,
-
-                // INICIAR SESIÓN
 
                 onLoginClick = { email, password ->
 
@@ -150,15 +130,21 @@ fun AppNavigation() {
                                             .get()
                                             .addOnSuccessListener { document ->
 
-                                                val role =
-                                                    document.getString("role")
+                                                // Normalizar el rol para aceptar admin/ADMIN/Administrador,
+                                                // evitando que mayúsculas o espacios conviertan al admin en usuario normal.
+                                                val role = document.getString("role")
+                                                    ?.trim()
+                                                    ?.lowercase(Locale.ROOT)
 
                                                 val active =
                                                     document.getBoolean("active") ?: true
 
+                                                val adminRole = role in setOf("admin", "administrador")
+                                                val userRole = role in setOf("user", "usuario")
+
                                                 if (
                                                     !document.exists() ||
-                                                    (role != "admin" && role != "user")
+                                                    (!adminRole && !userRole)
                                                 ) {
 
                                                     loginError.value =
@@ -177,14 +163,12 @@ fun AppNavigation() {
 
                                                 } else {
 
-                                                    isAdmin.value = role == "admin"
+                                                    isAdmin.value = adminRole
 
                                                     navController.navigate("home") {
-
                                                         popUpTo("login") {
                                                             inclusive = true
                                                         }
-
                                                         launchSingleTop = true
                                                     }
                                                 }
@@ -209,35 +193,50 @@ fun AppNavigation() {
                     }
                 },
 
-                // RECUPERAR CONTRASEÑA
-
                 onForgotPasswordClick = {
-
-                    loginError.value = null
-
                     navController.navigate("forgotPassword")
                 }
             )
         }
 
-        // ==================================
-        // RESTABLECER CONTRASEÑA
-        // ==================================
+        // --------------------------------------------------
+        // RECUPERAR CONTRASEÑA
+        // --------------------------------------------------
 
         composable("forgotPassword") {
-
             ForgotPasswordScreen(
-
                 onBackClick = {
-
                     navController.popBackStack()
                 }
             )
         }
 
-        // ==================================
+        // --------------------------------------------------
+        // REGISTRO
+        // --------------------------------------------------
+
+        composable("register") {
+
+            RegisterScreen(
+
+                onRegisterClick = { _, _, _ ->
+
+                    navController.navigate("login") {
+                        popUpTo("register") {
+                            inclusive = true
+                        }
+                    }
+                },
+
+                onLoginClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // --------------------------------------------------
         // HOME
-        // ==================================
+        // --------------------------------------------------
 
         composable("home") {
 
@@ -260,13 +259,12 @@ fun AppNavigation() {
                 },
 
                 onInventoryClick = {
-                    navController.navigate("catalog")
+                    // Inventario se conectará posteriormente.
                 },
 
                 isAdmin = isAdmin.value,
 
                 // PANEL ADMINISTRATIVO
-
                 onAdminDashboardClick = {
 
                     if (isAdmin.value) {
@@ -275,7 +273,6 @@ fun AppNavigation() {
                 },
 
                 // ADMINISTRACIÓN DE PRECIOS
-
                 onAdminPricesClick = {
 
                     if (isAdmin.value) {
@@ -284,7 +281,6 @@ fun AppNavigation() {
                 },
 
                 // ADMINISTRACIÓN DE USUARIOS
-
                 onUsersAdminClick = {
 
                     if (isAdmin.value) {
@@ -293,7 +289,6 @@ fun AppNavigation() {
                 },
 
                 // CERRAR SESIÓN
-
                 onLogoutClick = {
 
                     FirebaseAuthManager.logout()
@@ -304,7 +299,6 @@ fun AppNavigation() {
                     selectedHistoryQuote.value = null
 
                     navController.navigate("login") {
-
                         popUpTo("home") {
                             inclusive = true
                         }
@@ -313,9 +307,9 @@ fun AppNavigation() {
             )
         }
 
-        // ==================================
+        // --------------------------------------------------
         // CLIENTES
-        // ==================================
+        // --------------------------------------------------
 
         composable("customers") {
 
@@ -326,9 +320,9 @@ fun AppNavigation() {
             )
         }
 
-        // ==================================
+        // --------------------------------------------------
         // HISTORIAL DE COTIZACIONES
-        // ==================================
+        // --------------------------------------------------
 
         composable("quoteHistory") {
 
@@ -347,9 +341,9 @@ fun AppNavigation() {
             )
         }
 
-        // ==================================
+        // --------------------------------------------------
         // DETALLE DE COTIZACIÓN
-        // ==================================
+        // --------------------------------------------------
 
         composable("quoteDetail") {
 
@@ -392,9 +386,9 @@ fun AppNavigation() {
             }
         }
 
-        // ==================================
+        // --------------------------------------------------
         // PANEL ADMINISTRATIVO
-        // ==================================
+        // --------------------------------------------------
 
         composable("adminDashboard") {
 
@@ -434,9 +428,9 @@ fun AppNavigation() {
             }
         }
 
-        // ==================================
+        // --------------------------------------------------
         // ADMINISTRACIÓN DE PRECIOS
-        // ==================================
+        // --------------------------------------------------
 
         composable("priceAdmin") {
 
@@ -476,9 +470,9 @@ fun AppNavigation() {
             }
         }
 
-        // ==================================
+        // --------------------------------------------------
         // ADMINISTRACIÓN DE USUARIOS
-        // ==================================
+        // --------------------------------------------------
 
         composable("usersAdmin") {
 
@@ -518,9 +512,9 @@ fun AppNavigation() {
             }
         }
 
-        // ==================================
+        // --------------------------------------------------
         // DATOS DE COTIZACIÓN
-        // ==================================
+        // --------------------------------------------------
 
         composable("quotation") {
 
@@ -539,9 +533,9 @@ fun AppNavigation() {
             )
         }
 
-        // ==================================
+        // --------------------------------------------------
         // SELECCIÓN DE MATERIALES
-        // ==================================
+        // --------------------------------------------------
 
         composable("materials") {
 
@@ -560,23 +554,9 @@ fun AppNavigation() {
             )
         }
 
-        // ==================================
-        // CATÁLOGO DE MATERIALES Y KITS
-        // ==================================
-
-        composable("catalog") {
-
-            CatalogScreen(
-                isAdmin = isAdmin.value,
-                onBackClick = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
-        // ==================================
+        // --------------------------------------------------
         // REVISIÓN DE COTIZACIÓN
-        // ==================================
+        // --------------------------------------------------
 
         composable("quoteReview") {
 
@@ -591,7 +571,6 @@ fun AppNavigation() {
                     selectedMaterials = selectedMaterials.value,
 
                     onEditQuoteClick = {
-
                         navController.popBackStack(
                             "quotation",
                             inclusive = false
@@ -599,28 +578,24 @@ fun AppNavigation() {
                     },
 
                     onEditMaterialsClick = {
-
                         navController.popBackStack(
                             "materials",
                             inclusive = false
                         )
                     },
 
+                    isAdmin = isAdmin.value,
+
                     onQuoteSavedConfirmed = {
-
-                        // LIMPIAR DATOS TEMPORALES
-
+                        // Limpiar los datos temporales de la cotización finalizada.
                         selectedMaterials.value = emptyList()
                         quoteDraft.value = null
 
-                        // REGRESAR AL HOME
-
+                        // Regresar al Home existente y quitar las pantallas del proceso.
                         navController.navigate("home") {
-
                             popUpTo("home") {
                                 inclusive = false
                             }
-
                             launchSingleTop = true
                         }
                     }
